@@ -90,7 +90,7 @@ for(let i=0;i<3;i++){
   else{
    const h=28+rand()*66
    helper.scale.set(22+rand()*28,h,22+rand()*24);helper.position.set(x,h*.5-11,z)
-   blocks.setColorAt(i,new T.Color().setHSL(.11+rand()*.49,.087,.65+rand()*.15))
+   blocks.setColorAt(i,new T.Color().setHSL(.38+rand()*.12,.09,.62+rand()*.08))
   }
   helper.updateMatrix();blocks.setMatrixAt(i,helper.matrix)
  }
@@ -173,28 +173,31 @@ export async function load(){
   face('CSU',2.87,.32,'#ebd69e');face(title,2.28,.25,'#ffffff');face(sub,2.01,.136,'#f4dda6');face('↑',1.39,.49,'#ffffff')
  }
  for(const [x,y,z,s] of [[405.55,20,286,'C'],[406,19,212.8,'B'],[405,12,110.7,'A']])sign(s,x,y,z,3.2,3.6,s==='A'?Math.PI:0,'white','#236273')
- // 麓南校区、后湖片区、岳麓山校区与麓山南路同风格导视立牌（沿用 V10 深黛底暖金楷体）
- sign('中 南 大 学',-504+Math.sin(.50)*.46,7.42,-1400+Math.cos(.50)*.46,5.2,1.02,.50,'#ffe8a6')
+ // 麓南校区、后湖片区、岳麓山校区与麓山南路纤薄雅致导视立柱（沿用 V10 深黛底暖金楷体，不挡主视角）
  for(const [x,z,ang,title,sub] of [
-  [-150,-522,0,'麓南 · 升华公寓','LUNAN CAMPUS'],
-  [-184,-785,0,'中南大学二食堂','SHENGHUA CANTEEN 2'],
-  [44,-785,0,'中南大学七食堂','CANTEEN NO.7'],
-  [615,-522,0,'后湖国际艺术园','HOUHU ART PARK'],
-  [180,-1304,Math.PI*.5,'德智园 · 德智食堂','DEZHI PARK'],
-  [-512,-1418,.50,'岳麓山校区 · 校本部','YUELUSHAN CAMPUS'],
-  [-544,-2096,0,'和平楼 · 民主楼','HERITAGE HALLS 1936'],
-  [-568,-1934,0,'校本部图书馆','MAIN LIBRARY'],
-  [-810,-2115,Math.PI*.5,'科教楼 · 国际报告厅','SCIENCE & ED HALL'],
-  [-586,-2266,0,'云 麓 山 庄','YUNLU VILLA'],
-  [160,-1718,.45,'麓山南路 · 大学城','LUSHAN SOUTH RD'],
-  [1020,-1582,.35,'地铁 3/4 · 阜埠河站','FUBUHE METRO'],
-  [29,-308,.15,'地铁 3 号线 · 中南大学站','CSU METRO']
+  [-142,-518,0,'麓南 · 升华公寓','LUNAN CAMPUS'],
+  [-176,-778,0,'中南大学二食堂','SHENGHUA CANTEEN 2'],
+  [54,-782,0,'中南大学七食堂','CANTEEN NO.7'],
+  [602,-518,0,'后湖国际艺术园','HOUHU ART PARK'],
+  [184,-1304,Math.PI*.5,'德智园 · 德智食堂','DEZHI PARK'],
+  [-486,-1416,.50,'岳麓山校区 · 校本部','YUELUSHAN CAMPUS'],
+  [-532,-2082,.25,'和平楼 · 民主楼','HERITAGE HALLS 1936'],
+  [-560,-1928,0,'校本部图书馆','MAIN LIBRARY'],
+  [-802,-2112,Math.PI*.5,'科教楼 · 国际报告厅','SCIENCE & ED HALL'],
+  [-582,-2264,0,'云 麓 山 庄','YUNLU VILLA'],
+  [158,-1712,.45,'麓山南路 · 大学城','LUSHAN SOUTH RD'],
+  [1014,-1578,.35,'地铁 3/4 · 阜埠河站','FUBUHE METRO'],
+  [36,-306,.15,'地铁 3 号线 · 中南大学站','CSU METRO']
  ]){
-  const post=new T.Mesh(new T.BoxGeometry(.32,3.6,.18),new T.MeshLambertMaterial({color:0x324648}))
-  post.position.set(x,1.8,z);post.rotation.y=ang;scene.add(post)
-  const board=new T.Mesh(new T.BoxGeometry(3.8,1.32,.16),new T.MeshLambertMaterial({color:0x223b3c}))
-  board.position.set(x,3.25,z);board.rotation.y=ang;scene.add(board)
-  sign(title,x+.1*Math.sin(ang),3.46,z+.1*Math.cos(ang),3.5,.46,ang,'#fff4d2')
-  sign(sub,x+.1*Math.sin(ang),2.96,z+.1*Math.cos(ang),3.1,.22,ang,'#d9c48c')
+  const base=new T.Mesh(new T.BoxGeometry(.85,.28,.42),new T.MeshLambertMaterial({color:0xb5ad9c}))
+  base.position.set(x,.14,z);base.rotation.y=ang;base.castShadow=true;scene.add(base)
+  const post=new T.Mesh(new T.BoxGeometry(.16,3.1,.14),new T.MeshLambertMaterial({color:0x2d4042}))
+  post.position.set(x,1.65,z);post.rotation.y=ang;post.castShadow=true;scene.add(post)
+  const board=new T.Mesh(new T.BoxGeometry(2.75,.92,.10),new T.MeshLambertMaterial({color:0x1b3736}))
+  board.position.set(x,2.85,z);board.rotation.y=ang;board.castShadow=true;scene.add(board)
+  const trim=new T.Mesh(new T.BoxGeometry(2.85,.08,.12),new T.MeshLambertMaterial({color:0xd8b56c}))
+  trim.position.set(x,3.34,z);trim.rotation.y=ang;scene.add(trim)
+  sign(title,x+.07*Math.sin(ang),2.99,z+.07*Math.cos(ang),2.55,.33,ang,'#fff4d2')
+  sign(sub,x+.07*Math.sin(ang),2.63,z+.07*Math.cos(ang),2.2,.16,ang,'#dec68c')
  }
 }

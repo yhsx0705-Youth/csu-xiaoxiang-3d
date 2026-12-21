@@ -1,5 +1,5 @@
 import area from './area.json'
-const ALL_SPANS=[...area.spans,['云裳桥',525,-625,645,-645,2.2,4.2,.25,'arch']]
+const ALL_SPANS=[...area.spans,['云裳桥',502,-734,642,-752,2.35,4.2,.25,'arch']]
 export function deck(x,z){
  for(const [,a,b,u,v,w,h,y,k] of ALL_SPANS){
   const dx=u-a,dz=v-b,L=Math.hypot(dx,dz)
