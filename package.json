@@ -1,0 +1,17 @@
+{
+  "name": "csu-xiaoxiang-3d",
+  "version": "10.2.0",
+  "private": true,
+  "description": "中南大学 1:1 四校区（潇湘/麓南/后湖/岳麓山/麓山南路）3D 校园漫游与双模式 GTA 玩法",
+  "scripts": {
+    "setup": "python scripts/setup_dev.py",
+    "build": "python src/package.py",
+    "dev": "python scripts/dev_server.py"
+  },
+  "dependencies": {
+    "three": "0.174.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}
