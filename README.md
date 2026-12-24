@@ -23,7 +23,7 @@
 本项目已配置完整的跨平台 Git 版本管理（详见 [CONTRIBUTING.md](CONTRIBUTING.md)）。新成员克隆后只需 3 条命令即可在自己电脑上开发与预览：
 
 ```bash
-git clone <远程仓库地址>
+git clone https://github.com/yhsx0705-Youth/csu-xiaoxiang-3d.git
 cd csu-xiaoxiang-3d
 python scripts/setup_dev.py     # 自动拉取 campus.glb、安装依赖并打包 HTML
 python scripts/dev_server.py    # 启动本地预览 http://127.0.0.1:18923/campus.html

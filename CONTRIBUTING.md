@@ -8,7 +8,7 @@
 
 ```bash
 # 1) 克隆仓库
-git clone <你的远程仓库地址>
+git clone https://github.com/yhsx0705-Youth/csu-xiaoxiang-3d.git
 cd csu-xiaoxiang-3d
 
 # 2) 一键拉取 104 MB 基础底模 campus.glb、安装 npm 依赖并首次打包
@@ -67,6 +67,6 @@ python scripts/dev_server.py
 在 GitHub / Gitee / GitLab 新建空仓库（不要勾选初始化 README），然后在本仓库根目录执行：
 
 ```bash
-git remote add origin <你的仓库 HTTPS 或 SSH 地址>
+git remote add origin https://github.com/yhsx0705-Youth/csu-xiaoxiang-3d.git
 git push -u origin main
 ```
