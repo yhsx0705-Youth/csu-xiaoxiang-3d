@@ -1,24 +1,12 @@
-# 构建产物与超大静态底模（体积大，运行 python scripts/setup_dev.py 自动拉取或构建）
-/campus.glb
-/*.blend
-/*.blend1
-/*.html
-/*.zip
-
-# 参考素材、测试截图与日志（保留两份 OSM 裁片供重建使用）
-/ref/*
-!/ref/full.osm
-!/ref/north.osm
-
-# Python / Node 本地环境与系统缓存
+node_modules/
 __pycache__/
 *.pyc
-.venv/
-venv/
-node_modules/
-.deps/
 .DS_Store
 Thumbs.db
 *.log
 .idea/
 .vscode/
+.csucache/
+_tmp_*.zip
+# 三校区大体积三维数据包（约 95 MB）托管在 GitHub Release assets-v2，运行 python 05-core-qa/scripts/setup_dev.py 自动下载
+/runtime/data/*.js

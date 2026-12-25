@@ -1,0 +1,21 @@
+{
+  "phase": "phase-1-core-3-campuses",
+  "activeCampuses": [
+    "yuelu",
+    "lunan",
+    "xiaoxiang"
+  ],
+  "deferredCampuses": [
+    "tianxin",
+    "kaifu",
+    "xinglin"
+  ],
+  "links": [
+    "麓山南路 (yuelu ↔ lunan)",
+    "清水路 (lunan ↔ xiaoxiang)"
+  ],
+  "sources": {
+    "modelingBase": "https://github.com/caaat18/CSU-Campus (04-Roam v1.0.0)",
+    "gameplayRef": "https://github.com/yhsx0705-Youth/csu-xiaoxiang-3d (main)"
+  }
+}

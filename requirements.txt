@@ -1,5 +1,0 @@
-numpy>=1.26,<3
-shapely==2.1.2
-fonttools>=4.49
-Pillow>=10
-playwright>=1.45

@@ -1,38 +1,16 @@
-# 第三方资料与署名
+# 开源来源与署名声明（NOTICE）
 
-非校方项目。学校及店铺名称仅用于场景识别。本版以程序化材质替换校园照片和视频帧，使用自绘建筑图标与文字加载页。以下内容遵循其各自的许可。
+本项目为非官方学习与校园开放世界开发工程，整合了以下公开来源：
 
-## 1. 后视镜照片（Wikimedia Commons）
+1. **三校区三维建模底座与《湘行》漫游引擎（`runtime/` 与各组 `roam-src/`）**
+   - 来源：https://github.com/caaat18/CSU-Campus （Tag `v1.0.0`，`04-Roam/`）
+   - 说明：原作者未在仓库根附带 SPDX 开源许可证（`licenseInfo: null`），保留其原生 `runtime/NOTICE.txt`；团队协作或公开发布前请与队友确认授权范围。
 
-| 文件 | 内容 | 作者 / 许可 |
-|---|---|---|
-| `assets/mirror_left.jpg` | 吴彦祖 | Gage Skidmore，CC BY-SA 2.0，https://commons.wikimedia.org/wiki/File:SDCC_2015_-_Daniel_Wu_(19546544250).jpg |
-| `assets/mirror_right.jpg` | 刘亦菲 | 刘亦菲吧官方，CC BY-SA 2.5，https://commons.wikimedia.org/wiki/File:Liu_Yifei_Portrait1.jpg |
+2. **四校区扩展玩法、剧情、物理车流与安保参考（各组 `gta-modules/` 与 `legacy-gta-ref/`）**
+   - 本团队仓库：https://github.com/yhsx0705-Youth/csu-xiaoxiang-3d
+   - 上游开源基础：https://github.com/ClearMathBrain/csu-xiaoxiang-3d （保留其原 `LICENSE` 与 `LICENSE-ASSETS.md`）
 
-两张照片仅用于后视镜圆形取景。许可链接见 [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) 和 [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/)。
+3. **地理底图与路网数据**
+   - 地图数据 © [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，遵循 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)。
 
-## 2. 地图与地理数据
-
-- 道路、湖岸与建筑轮廓 © OpenStreetMap 贡献者，**ODbL 1.0**：https://www.openstreetmap.org/copyright
-- `ref/full.osm`、`ref/north.osm` 为过滤了节点标签、编辑者信息、联系方式等属性的 OSM 裁片；`src/area.json` 等由其衍生的地理数据按 ODbL 1.0 提供。
-- 影像布局曾对照 Esri World Imagery 与中南大学基建处图纸定位，未随仓库分发。
-
-## 3. 材质与天空（Poly Haven，CC0）
-
-`assets/` 中的天空与地面/立面材质来自 https://polyhaven.com （CC0 1.0），
-文件基名对应 `https://polyhaven.com/a/<基名>`：
-
-`kloofendal_38d_partly_cloudy_puresky.hdr`、`qwantani_sunset_puresky.hdr`、
-`asphalt_02.jpg/_n.jpg`、`leafy_grass.jpg/_n.jpg`、`concrete_pavement.jpg/_n.jpg`、
-`brick_pavement_02.jpg`、`concrete_panels.jpg`、`granite_tile.jpg`、
-`rectangular_facade_tiles.jpg`、`grey_roof_01.jpg`、
-`bark_platanus.jpg`。
-
-## 4. 代码库与字体
-
-- Three.js 0.174，MIT 许可；许可文本随打包后的单文件 HTML 一并保留。
-- 三维题字用系统字体（`simkai.ttf`、`msyhbd.ttc`、`arialbd.ttf`、`segoescb.ttf`）在构建时转为网格，
-  仓库不包含字体文件；`src/titles.json` 为生成的题字数据。
-
-
-建筑模型不包含照片或人像。使用地理数据请保留 © OpenStreetMap contributors 署名和 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 链接。模型未经测绘核验，请勿用作导航依据。
+校名、字标及第三方资源权利归相应权利人所有。
