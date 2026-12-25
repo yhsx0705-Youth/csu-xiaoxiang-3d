@@ -22,3 +22,7 @@ Thumbs.db
 *.log
 .idea/
 .vscode/
+
+# Generated local three-campus stream and build cache
+/campus-world/
+/world-work-*/

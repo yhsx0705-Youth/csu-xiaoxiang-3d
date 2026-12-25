@@ -1,8 +1,9 @@
 // 校园动态行人物理仿真：实时主动侧身避让来车、真实碰撞动量推开与摔倒起身动画
+import {world,worldWater,worldObstacle} from './worldGround.js'
 import {student,roster} from './students.js'
 import {floor} from './level.js'
 import * as T from 'three'
-const routes=[
+const originalRoutes=[
  [671,302.6,719,302.6,1.09,.24],[719,303.4,673,303.4,1.12,.43],[673,301.64,721,301.64,1.06,.72],
  [664,256.8,716,256.8,1.14,.36],[719.2,259,719.2,298,1.1,.14],[-141,-249,-84,-249,1.22,.81],[-109,-250,-142,-250,1.18,.5],[570.1,387.9,584.6,375.35,1.04,.36],[-70,-247,-70,-265,1.17,.65],
  [787,200.8,955,167.84,1.24,.114,1],[785,195.25,957,161.52,1.15,.86,1],[786,201.7,955,168.56,1.23,.117,1],
@@ -26,7 +27,47 @@ const routes=[
  [970,-1555,1020,-1572,1.20,.27],[1020,-1572,970,-1555,1.16,.74],
  [45,-330,82,-330,1.19,.12],[82,-330,45,-330,1.15,.57]
 ]
-const coats=[0x933d31,0xeee6cc,0x34617a,0x2d393a,0xdbab51,0xf7f3eb,0xa1b7bf,0x344a64,0xc58265]
+// Keep a route only if both walking lanes clear buildings, trees and water.
+export function clearRoute([x,z,u,v]){
+ const length=Math.hypot(u-x,v-z)
+ if(length<6)return false
+ for(let i=0,n=Math.ceil(length/.7);i<=n;i++)for(const w of [-.52,0,.52]){
+  const a=x+(u-x)*i/n-(v-z)*w/length,b=z+(v-z)*i/n+(u-x)*w/length
+  if(worldObstacle(a,b)||worldWater(a,b))return false
+ }
+ return true
+}
+const routes=world?originalRoutes.filter(clearRoute):originalRoutes
+if(world){
+ // Distribute pedestrians over the actual paths in all three campuses.
+ const used=new Set()
+ for(const [points,width] of world.nav.roads){
+  if(width>6)continue
+  for(let j=1;j<points.length;j++){
+   const [x,z]=points[j-1],[u,v]=points[j],tile=Math.floor((x+u)/240)*10000+Math.floor((z+v)/240)
+   if(used.has(tile)||Math.hypot(x-u,z-v)<18||Math.hypot(x-u,z-v)>120)continue
+   if(!clearRoute([x,z,u,v]))continue
+   used.add(tile)
+   routes.push([x,z,u,v,1.05+used.size%6*.061,(used.size*.618)%1])
+   if(used.size>=128)break
+  }
+  if(used.size>=128)break
+ }
+}
+export function askWalker(x,z,interact=false){
+ let best,dist=3.1
+ for(const p of peds){
+  if(p.fall>0||p.dodging)continue
+  const d=Math.hypot(x-p.x,z-p.z)
+  if(d<dist){dist=d;best=p}
+ }
+ if(!best)return null
+ if(interact){
+  best.greeting=3.4;best.dwell=1.1
+  best.face=Math.atan2(best.x-x,best.z-z)
+ }
+ return roster[best.i%roster.length][0]
+}
 const col=new T.Color(),v=new T.Vector3(),o=new T.Object3D(),m=new T.Matrix4()
 
 const peds=routes.map(([X,Z,A,B,speed,f],i)=>{
@@ -78,6 +119,14 @@ export function stepWalkers(dt){
    continue
   }
 
+  if(p.greeting>0&&!obs.riding&&Math.hypot(p.x-obs.x,p.z-obs.z)<5){
+   p.greeting-=dt;p.moving=false;p.y=floor(p.x,p.z)
+   const dy=p.face-p.yaw
+   p.yaw+=Math.atan2(Math.sin(dy),Math.cos(dy))*Math.min(1,dt*6)
+   p.look=.065*Math.sin(p.greeting*4)
+   continue
+  }
+  p.greeting=0
   // 真实校园行人避让：看到前方快速驶来的电动车时平滑侧移闪避并微微转头观察（不再瞬间原地掉头）
   let yieldStop=false
   if(obs.active&&obs.riding&&pSpd>1.8){
@@ -134,6 +183,9 @@ export function stepWalkers(dt){
   }
   p.x=p.X+p.fx*p.s+p.nx*p.lane+p.ox
   p.z=p.Z+p.fz*p.s+p.nz*p.lane+p.oz
+  if(world&&(p.ox||p.oz)&&(worldObstacle(p.x,p.z)||worldWater(p.x,p.z))){
+   p.x-=p.ox;p.z-=p.oz;p.ox=p.oz=0
+  }
   p.y=floor(p.x,p.z)
   p.moving=moving
  }
@@ -190,17 +242,23 @@ export function crowd(scene){
    if((cam.position.x-x)**2+(cam.position.z-z)**2>290**2)continue
    const ph=p.ph,height=.945+(i%7)*.016
    o.position.set(x,y+.049,z);o.rotation.set(-Math.PI/2,0,-.4);o.scale.set(.28,.55,1);o.updateMatrix();shadows.setMatrixAt(num++,o.matrix)
-   if((cam.position.x-x)**2+(cam.position.z-z)**2<85**2){
-    if(!close.has(i)){const a=student(i%4);scene.add(a);close.set(i,a)}
+   if((cam.position.x-x)**2+(cam.position.z-z)**2<(world?44:85)**2){
+    if(!close.has(i)){const a=student(i%roster.length);scene.add(a);close.set(i,a)}
     const a=close.get(i);a.visible=true;a.scale.setScalar(height)
     a.position.set(x,y+(p.fall>0?.12:0),z)
     const tilt=p.fall>0?Math.min(1,p.fall/.75)*1.28:0
     a.rotation.set(-tilt,p.yaw,0,'YXZ')
-    a.pose(ph,p.moving?.88:0,p.dwell>0?p.look:.15*Math.sin(now*.6+i));continue
+    a.pose(ph,p.moving?.88:0,p.dwell>0?p.look:.15*Math.sin(now*.6+i))
+    if(p.greeting>0){
+     const hand=a.getObjectByName('arm1')
+     hand.rotation.x=.39;hand.rotation.z=1.28
+     a.getObjectByName('elbow1').rotation.z=1.56+.28*Math.sin(p.greeting*9)
+    }
+    continue
    }
    m.makeRotationY(p.yaw+Math.PI);m.scale(v.setScalar(height));m.setPosition(x,y,z)
-   // 远景服装配色与近景 student(i%4) 保持完全一致，杜绝走近时突兀变身/空刷感
-   const [,,shirt,hair,skin,trousers]=roster[i%4]
+   // 远景服装配色与近景 student 配色保持完全一致，杜绝走近时突兀变身/空刷感
+   const [,,shirt,hair,skin,trousers]=roster[i%roster.length]
    const moving=p.moving?1:0
    let bob=.018*Math.cos(ph*2)*moving,mid=.9+bob
    part(0,mid+.27,.025,.212,.365,.147,shirt,-.06)

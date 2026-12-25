@@ -8,10 +8,13 @@
 import argparse
 import http.server
 import os
-import socketserver
+import re
+import shutil
 import subprocess
 import sys
 import urllib.parse
+import threading
+import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,6 +30,23 @@ def build():
 class NoCacheHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
+        if path == "/world.html" or re.fullmatch(r"/campus-world/[0-9]{1,8}\.(?:bin|jpg)",path):
+            file = ROOT / path[1:]
+            if not file.is_file() or not file.resolve().is_relative_to(ROOT):
+                self.send_error(404)
+                return
+            kind = {".bin":"application/octet-stream",".jpg":"image/jpeg",".html":"text/html; charset=utf-8"}
+            self.send_response(200)
+            self.send_header("Content-Type",kind[file.suffix])
+            self.send_header("Cache-Control","no-cache" if file.suffix==".html" else "private, max-age=0, must-revalidate")
+            self.send_header("Content-Length",str(file.stat().st_size))
+            self.end_headers()
+            try:
+                with file.open("rb") as source:
+                    shutil.copyfileobj(source,self.wfile,256*1024)
+            except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+                pass
+            return
         if path in ("/", "/campus.html", "/index.html"):
             if not TARGET.exists():
                 self.send_response(503)
@@ -52,16 +72,37 @@ def main():
     parser = argparse.ArgumentParser(description="CSU 3D Campus local preview server")
     parser.add_argument("--port", type=int, default=18923, help="Listening port (default: 18923)")
     parser.add_argument("--build", action="store_true", help="Rebuild HTML before serving")
+    parser.add_argument("--world", action="store_true", help="Serve the prebuilt three-campus edition")
+    parser.add_argument("--open", action="store_true", help="Open the selected edition in your default browser")
     args = parser.parse_args()
 
-    if args.build or not TARGET.exists():
+    if args.world and not (ROOT/"campus-world"/"index.json").is_file():
+        parser.error("三校区资源不完整，请完整解压协作包。")
+    edition = ROOT/"world.html" if args.world else TARGET
+    if args.build or not edition.exists():
         print("正在打包 潇湘校区-V10漫游.html ...")
         build()
 
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("127.0.0.1", args.port), NoCacheHandler) as httpd:
-        print(f"预览地址: http://127.0.0.1:{args.port}/campus.html  (按 Ctrl+C 停止)", flush=True)
-        httpd.serve_forever()
+    try:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), NoCacheHandler)
+    except OSError as exc:
+        if args.port == 0 or getattr(exc, "winerror", None) != 10048:
+            raise
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), NoCacheHandler)
+    with server as httpd:
+        args.port = httpd.server_address[1]
+        if TARGET.is_file():
+            print(f"原版 http://127.0.0.1:{args.port}/campus.html", flush=True)
+        if (ROOT/"world.html").is_file():
+            print(f"三校区全域版 http://127.0.0.1:{args.port}/world.html",flush=True)
+        if args.open:
+            url = f"http://127.0.0.1:{args.port}/" + ("world.html" if args.world else "campus.html")
+            threading.Timer(.3,webbrowser.open,args=(url,)).start()
+        print("预览期间请保留此窗口。按 Ctrl+C 停止。",flush=True)
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            pass
 
 
 if __name__ == "__main__":

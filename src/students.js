@@ -1,3 +1,6 @@
+import {world,enhanced} from './worldGround.js'
+import {campusActor,hasStudents} from './campusActor.js'
+import {detailedStudent} from './studentFigure.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -8,6 +11,14 @@ export const roster=[
  ['苏芮','短发 · 针织开衫',0x7463a2,0x542f25,0xffcfb4,0x363048,0xf0cc91,'#dad5eb'],
  ['陈屿','圆框眼镜 · 连帽衫',0x263f78,0x291e1c,0xf4b88c,0x84745e,0x384753,'#c0d5ea']
 ]
+if(world)roster.push(
+ ['许棠','双丸子头 · 运动衫',0xd36b34,0x351d1d,0xffc6a0,0x232d43,0x405650,'#f3d1b8'],
+ ['贝拉克','留学生 · 摄影社',0x345b47,0x201b1a,0x884e35,0x403d39,0x795039,'#cce1c3']
+)
+if(enhanced&&hasStudents()){
+ const styles=['马尾 · 牛仔裤','短发 · 衬衫','长发 · 细框眼镜','眼镜 · 夹克','长辫 · 运动装','留学生 · 摄影社']
+ for(let i=0;i<roster.length;i++)roster[i][1]=styles[i]
+}
 const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.76,side:T.DoubleSide})
 const white=0xfff3db,dark=0x212331,sole=0xe2dece
 const cache=new Map()
@@ -66,12 +77,12 @@ function build(id,seated){
   line(hair,[[s*.025,1.606,-.138],[s*.058,1.615,-.128],[s*.084,1.608,-.11]],.0052)
   egg(0xe79680,s*.085,1.534,-.108,.017,.005,.006)
   if(girl)egg(0xffcd69,s*.142,1.524,-.007,.008,.009,.008)
-  if(id===3||id===2){
+  if(id===3||id===2||id===5){
    add(new T.TorusGeometry(.041,.0037,6,28),id===3?dark:0x966835,s*.055,1.568,-.151)
    line(dark,[[s*.095,1.574,-.15],[s*.137,1.58,-.014]],.003)
   }
  }
- if(id>=2)line(dark,[[-.014,1.572,-.15],[0,1.579,-.151],[.014,1.572,-.15]],.003)
+ if(id>=2&&id!==4)line(dark,[[-.014,1.572,-.15],[0,1.579,-.151],[.014,1.572,-.15]],.003)
  egg(skin,0,1.544,-.138,.012,.015,.014)
  line(girl?0xa94750:0x994f44,[[-.032,1.503,-.122],[0,1.497,-.124],[.032,1.504,-.122]],.0038)
  egg(hair,0,1.68,.021,.153,.134,.155)
@@ -95,6 +106,12 @@ function build(id,seated){
  if(id===1){
   for(let i=0;i<6;i++)egg(hair,(i-2.5)*.039,1.76+.013*Math.sin(i*.95),-.055,.051,.05,.086,-.5+i*.085)
  }
+ if(id===4)for(const s of [-1,1]){
+  egg(hair,s*.121,1.762,.049,.072,.066,.073)
+  egg(0xf1b473,s*.109,1.725,.053,.067,.018,.063)
+  egg(hair,s*.141,1.553,.042,.031,.121,.078)
+ }
+ if(id===5)for(let i=0;i<7;i++)egg(hair,(i-3)*.035,1.745+.015*Math.sin(i*.92),-.065,.043,.063,.098,.14,0)
  const head=mesh('head')
  head.geometry.translate(0,-headY,0);head.position.set(0,headY,0)
  const width=girl?.183:.21
@@ -131,6 +148,16 @@ function build(id,seated){
  add(new T.CylinderGeometry(.031,.031,.025,12),0xf3efe4,.166,1.15,.168)
  line(dark,[[-.053,1.316,.159],[-.033,1.36,.159],[.033,1.36,.159],[.053,1.316,.159]],.009)
  egg(pants,0,.838,0,.177,.089,.112)
+ if(id===5){
+  for(const s of [-1,1])line(0x392a22,[[s*.094,1.37,-.054],[s*.111,1.25,-.143],[s*.088,1.09,-.165]],.007)
+  box(dark,0,1.058,-.175,.208,.124,.073,.013)
+  box(0xc0c3c0,-.054,1.126,-.165,.068,.025,.058)
+  for(const [r,z,c] of [[.052,-.216,0xb7aaa0],[.044,-.24,0x121b20],[.028,-.255,0x315871]])
+   add(new T.CylinderGeometry(r,r,.032,20),c,.015,1.058,z,Math.PI*.5)
+ }
+ if(id===4){
+  for(const s of [-1,1])line(white,[[s*.19,1.267,-.065],[s*.10,1.214,-.119],[s*.024,1.18,-.14]],.009)
+ }
  const body=mesh('body')
  const sleeve=id===0?white:coat
  for(const s of [-1,1]){
@@ -146,13 +173,24 @@ function build(id,seated){
    line(pants,[[s*.19,.766,knee],[s*.167,.633,-.126],[s*.142,.472,-.08]],.063)
    egg(pants,s*.189,.766,knee,.08,.076,.082)
   }else{
-   form(sleeve,[[-.546,.047,.047,-.104],[-.502,.056,.059,-.094],[-.32,.067,.068,-.013],[-.268,.071,.073],[0,.08,.082],[.043,.066,.069],[.069,.034,.043],[.075,0,0]])
+   const upper=[[-.32,.067,.068,-.013],[-.268,.071,.073],[0,.08,.082],[.043,.066,.069],[.069,.034,.043],[.075,0,0]]
+   const lower=[[-.546,.047,.047,-.104],[-.502,.056,.059,-.094]]
+   let arm
+   if(world){
+    form(sleeve,upper)
+    egg(sleeve,0,-.301,-.01,.069,.067,.066)
+    arm=mesh('arm'+s,ax,1.297,0)
+    form(sleeve,[...lower,[-.334,.065,.066,-.018],[-.29,.065,.064,-.011]])
+   }else form(sleeve,[...lower,...upper])
    form(dark,[[-.555,.047,.05,-.107],[-.53,.05,.052,-.105]])
    form(trim,[[-.53,.051,.052,-.103],[-.518,.052,.055,-.101]])
    if(s<0)add(new T.TorusGeometry(.051,.008,8,18),0x2b3036,0,-.558,-.108,Math.PI/2) // 左腕运动手表
    egg(skin,0,-.604,-.126,.043,.071,.049)
    egg(skin,-s*.034,-.598,-.148,.014,.045,.021)
-   mesh('arm'+s,ax,1.297,0)
+   if(arm){
+    const elbow=mesh('elbow'+s,0,-.30,-.01,arm)
+    elbow.geometry.translate(0,.30,.01)
+   }else mesh('arm'+s,ax,1.297,0)
    form(pants,[[-.429,.074,.073],[-.39,.076,.081],[-.26,.081,.094],[0,.095,.112],[.046,.078,.089]])
    const thigh=mesh('leg'+s,s*.093,.858,0)
    form(pants,[[-.371,.062,.061],[-.348,.067,.064],[-.21,.067,.073,.008],[-.064,.073,.076],[.023,.074,.074],[.049,.06,.05]])
@@ -173,13 +211,23 @@ function build(id,seated){
  return root
 }
 export function student(id,seated=false){
+ if(enhanced&&hasStudents())return campusActor(id,seated)
+ if(enhanced)return detailedStudent(id,seated)
  const key=id+':'+seated
  if(!cache.has(key))cache.set(key,build(id,seated))
  const g=cache.get(key).clone()
  const head=g.getObjectByName('head'),body=g.getObjectByName('body')
+ const elbows=world&&!seated?[-1,1].map(s=>g.getObjectByName('elbow'+s)):null
  const sides=[-1,1].map(s=>['arm','leg','shin','shoe'].map(k=>g.getObjectByName(k+s)))
  g.pose=(phase,amount=1,look=0,turn=0)=>{
   head.rotation.y=look
+  if(world&&!seated){
+   const idle=1-amount,time=performance.now()*.002
+   head.rotation.x=.026*Math.cos(time)*idle
+   head.rotation.z=.028*Math.sin(time*.58)*idle
+   body.scale.y=1+.0038*idle*Math.sin(time)
+   head.scale.y=1+.0015*idle*Math.sin(time)
+  }
   if(seated){
    for(let i=0;i<2;i++)sides[i][0].position.z=(i?1:-1)*Math.sin(turn)*-.264
    return
@@ -190,6 +238,12 @@ export function student(id,seated=false){
   for(let i=0;i<2;i++){
    const [arm,thigh,calf,foot]=sides[i],t=phase+Math.PI*i
    arm.rotation.x=-.46*Math.sin(t)*amount
+   if(world){
+    elbows[i].rotation.set(.05+.33*amount*Math.max(0,Math.sin(t)),0,0)
+    arm.rotation.z=(i?1:-1)*.042
+    arm.position.y=1.297+rise
+    arm.rotation.x+=.04*Math.sin(performance.now()*.002+i)*(1-amount)
+   }
    const bend=(.12+.82*Math.max(0,Math.cos(t)))*amount
    thigh.rotation.x=(.37*Math.sin(t)+.06+.23*Math.max(0,Math.cos(t)))*amount
    thigh.position.y=.858+rise

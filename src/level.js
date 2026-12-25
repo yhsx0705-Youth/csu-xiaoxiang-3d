@@ -1,3 +1,4 @@
+import {world,worldFloor} from './worldGround.js'
 import area from './area.json'
 const ALL_SPANS=[...area.spans,['云裳桥',502,-734,642,-752,2.35,4.2,.25,'arch']]
 export function deck(x,z){
@@ -8,7 +9,8 @@ export function deck(x,z){
   return {edge:r>w-(k==='moon'?.275:.34),y:y+h*Math.sin(t*Math.PI)**(k==='moon'?1.62:1)+(k==='pier'||k==='stone'?r>w-1.32?.105:0:0)}
  }
 }
-export function floor(x,z){
+export function floor(x,z,eye){
+ if(world)return worldFloor(x,z,eye)
 
  if(x>-295&&x< -222&&Math.abs(z-12.29)<88){
   const u=(x+258.63)*Math.cos(.268)+(z-12.29)*Math.sin(.268)
