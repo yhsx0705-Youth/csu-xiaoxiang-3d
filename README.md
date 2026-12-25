@@ -1,5 +1,15 @@
 # 中南大学 3D 校园漫游 · 四校区 + 麓山南路 1:1 开放世界版
 
+## 三校区写实版
+
+[下载试玩协作包](https://github.com/saratkamberali13-lang/csu-xiaoxiang-3d/releases/download/csu-world-v1.0.0/csu-world-play.zip) · [六名角色 GLB 与校验值](https://github.com/saratkamberali13-lang/csu-xiaoxiang-3d/releases/tag/csu-world-v1.0.0) · [操作与开发说明](WORLD.md)
+
+完整解压 `csu-world-play.zip` 后双击 `启动三校区GTA.cmd`，需要 Python 3.10 或更新版本。也可在解压目录运行 `python3 scripts/dev_server.py --world --port 18924 --open`。按 L 搜索室内外地点或接取摄影委托，按 N 寻访同学，按 G 看八景，按 M 切换校园和 GTA 模式。
+
+本分支保留原版入口。仅克隆仓库时，先把试玩包中的 `campus-world` 目录复制到项目根目录，再按下文初始化，即可同时生成原版和三校区版。
+
+![三校区写实版 · 半月湖](preview/world-pond.jpg)
+
 基于开源项目 `ClearMathBrain/csu-xiaoxiang-3d`（V10）扩展开发的 **1:1 真实比例大中南开放校园**，覆盖 **潇湘校区、麓南校区（升华公寓/二食堂/七食堂/荷花池）、后湖片区（后湖国际艺术园/后湖小区/云裳桥/德智园）、岳麓山校本部（牌楼/和平楼/民主楼/本部图书馆/云麓山庄）与麓山南路全走廊**，沿用 V10 原生宣纸/玉绿/暖金美术风格，内置 **校园模式 / GTA 模式** 双玩法与 **12 章完整主线剧情**。
 
 ![校园鸟瞰](preview/campus.jpg)
