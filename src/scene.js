@@ -1,4 +1,9 @@
-import {renderRear} from './scooter.js'
+import {world,enhanced,ground} from './worldGround.js'
+import {lensPass} from './worldFinish.js'
+import {mountWorld} from './worldLayer.js'
+import {renderRear,makeScooter} from './scooter.js'
+import {student} from './students.js'
+import {createHelmet} from './helmet.js'
 import titles from './titles.json'
 import {traffic} from './traffic.js'
 import {unpack} from './loader.js'
@@ -12,6 +17,7 @@ export {T,area,exp}
 export const $=s=>document.querySelector(s),V=(...v)=>new T.Vector3(...v)
 const scene=new T.Scene, cam=new T.PerspectiveCamera(41,innerWidth/innerHeight,.65,12500)
 export {scene,cam}
+export let worldLayer
 let cars,walkers,expansion=null,compact=false,reflection,reflectionWidth=0
 export function performanceMode(value){
  compact=value;resize()
@@ -20,6 +26,7 @@ export function performanceMode(value){
 const draw=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:false})
 $('#scene').appendChild(draw.domElement)
 draw.shadowMap.enabled=true;draw.shadowMap.type=T.PCFSoftShadowMap;draw.shadowMap.autoUpdate=false
+const imagePass=enhanced?lensPass(draw):null
 const ctrl=new OrbitControls(cam,draw.domElement)
 ctrl.maxPolarAngle=Math.PI*.476;ctrl.minDistance=5;ctrl.maxDistance=9200;ctrl.screenSpacePanning=false;ctrl.zoomSpeed=1.38
 ctrl.enableDamping=true;ctrl.dampingFactor=.13
@@ -32,16 +39,16 @@ Object.assign(sun.shadow.camera,{left:-790,right:790,bottom:-770,top:770,near:10
 sun.shadow.bias=-.000075;sun.shadow.normalBias=.32;sun.shadow.camera.updateProjectionMatrix()
 export function shadows(x,z,r){
  const near=r<540
- const k=near?Math.max(72,r*.92):2200
- sun.target.position.set(near?x:120,0,near?z:-980)
+ const k=near?Math.max(72,r*.92):enhanced?Math.max(450,Math.min(1750,r*.78)):2200
+ sun.target.position.set(near||enhanced?x:120,world&&(near||enhanced)?ground(x,z):0,near||enhanced?z:-980)
  sun.position.copy(sun.target.position).add(sun.userData.pos)
  Object.assign(sun.shadow.camera,{left:-k,right:k,top:k,bottom:-k})
  sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=near?.028:.46
- sun.shadow.bias=near?-.000009:-.0003
+ sun.shadow.bias=near?-.000009:enhanced?-.000047:-.0003
  draw.shadowMap.needsUpdate=true
 }
 // Layered distant ridges soften the edge of the expanded greater-CSU map (Xiaoxiang + Lunan + Houhu + Yuelushan + Lushan S Rd).
-for(let i=0;i<3;i++){
+if(!world)for(let i=0;i<3;i++){
  const positions=[],indices=[],r=3580+360*i
  for(let j=0;j<=280;j++){
   const t=j*Math.PI/140
@@ -55,7 +62,7 @@ for(let i=0;i<3;i++){
  scene.add(ridge)
 }
 // Modest distant residential silhouettes beyond the detailed map.
-{
+if(!world){
  // Reuse one mipmapped window grid across the distant apartment blocks.
  const facade=document.createElement('canvas')
  facade.width=128;facade.height=256
@@ -99,13 +106,19 @@ for(let i=0;i<3;i++){
 const sky=new T.Mesh(new T.SphereGeometry(9800,40,22),skyMat())
 scene.add(sky);sky.renderOrder=-3
 const base=new T.Mesh(new T.PlaneGeometry(18000,18000),new T.MeshLambertMaterial({color:0xa9bcac}))
-base.rotation.x=-Math.PI/2;base.position.y=-10.3;base.receiveShadow=true;scene.add(base)
+base.rotation.x=-Math.PI/2;base.position.y=world?-60:-10.3;base.receiveShadow=true;scene.add(base)
 export function light(eve,x,z,r){
  sun.userData.pos=eve?V(-1350,610,260):V(940,1230,600)
  sun.color.set(eve?0xffbc79:0xfffaf1);dome.color.set(eve?0xbac6ee:0xe4f4ff)
  dome.groundColor.set(eve?0xe8a298:0xe3e4e6)
  dome.intensity=eve?1.26:1.83;sun.intensity=eve?3.4:2.49
- scene.fog=new T.Fog(eve?0xffdab7:0xd5e7e6,720,4800)
+ if(enhanced){
+  sun.userData.pos=eve?V(-1210,439,301):V(-988,872,736)
+  sun.color.set(eve?0xffb16a:0xffebcc);sun.intensity=eve?3.05:3.12
+  dome.color.set(eve?0xc2cce9:0xd9ecff);dome.groundColor.set(eve?0xe4baa7:0xe5ddd6)
+  dome.intensity=eve?1.08:1.30
+ }
+ scene.fog=new T.Fog(eve?0xffdab7:enhanced?0xcbdde3:0xd5e7e6,720,4800)
  for(let o of scene.children)if(o.name.endsWith(' · 灯串'))o.visible=eve
  switchSky(eve)
  shadows(x,z,r)
@@ -119,15 +132,23 @@ export function resize(){
  draw.setPixelRatio(Math.min(devicePixelRatio,compact?.8:1.25,phone?1.2:9,Math.sqrt((compact?780000:2400000)/(innerWidth*innerHeight))))
 }
 export function render(view=cam){
- cam.near=ctrl.enabled||cam.position.y>18?Math.max(.35,cam.position.y*.048):.085;cam.far=Math.max(10800,cam.position.y*2.4+5600);cam.updateProjectionMatrix()
+ const altitude=cam.position.y-(world?ground(cam.position.x,cam.position.z):0)
+ cam.near=ctrl.enabled||altitude>18?Math.max(.35,altitude*.048):.085;cam.far=Math.max(10800,cam.position.y*2.4+5600);cam.updateProjectionMatrix()
  sky.position.copy(cam.position);scene.fog.near=Math.max(580,cam.position.y*1.05);scene.fog.far=Math.max(3400,cam.position.y*3.1+2000)
+ if(enhanced){
+  scene.fog.near=Math.max(75,altitude*.75)
+  scene.fog.far=Math.max(1910,Math.min(2920,altitude*5.9+1900),altitude*2.8+1120)
+ }
  const nowSec=performance.now()*.001
+ worldLayer?.tick(cam,ctrl,compact,view)
  expansion?.tick(nowSec)
  cars(nowSec,cam,compact)
  walkers(nowSec,cam)
  renderRear(draw,scene,reflection,compact)
  if(view!==cam){view.near=.085;view.far=cam.far;view.updateProjectionMatrix()}
- draw.render(scene,view)
+ if(imagePass&&!compact)imagePass(scene,view)
+ else draw.render(scene,view)
+ if(worldLayer&&!worldLayer.busy)document.querySelector('#view-controls')?.setAttribute('aria-busy','false')
 }
 function sign(text,x,y,z,w,h,rotation,color,bg,instances){
  const c=document.createElement('canvas');c.width=w/h>3?1024:384;c.height=Math.round(c.width*h/w)
@@ -150,12 +171,25 @@ export async function load(){
  for(let i=0;i<data.length;i++)bytes[i]=data.charCodeAt(i)
  const buf=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  const len=new DataView(buf).getUint32(12,true),doc=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,20,len)))
- if(!area._expTreesMerged){area.trees.push(...exp.trees);area._expTreesMerged=true}
+ if(!world&&!area._expTreesMerged){area.trees.push(...exp.trees);area._expTreesMerged=true}
  const models=await unpack(buf,doc,len+28,scene,draw,area)
- expansion=mountExpansion(scene,area)
+ if(world)worldLayer=await mountWorld(scene,draw)
+ else expansion=mountExpansion(scene,area)
  reflection=scene.children.find(o=>o.isReflector);resize()
- cars=traffic(scene,models)
+ cars=traffic(scene,models,enhanced?(id)=>{
+  const bike=makeScooter(),rider=student((id+1)%6,true),helmet=createHelmet(0x365e60,0xf4f1e2)
+  helmet.position.set(0,.044,.004);helmet.scale.setScalar(.71)
+  rider.getObjectByName('head').add(helmet);rider.helmet=helmet
+  bike.basketHelmet.visible=false;bike.group.add(rider)
+  bike.group.userData.pose=(now,speed)=>{
+   const spin=now*speed/.21
+   bike.fw.rotation.x=bike.rw.rotation.x=-spin
+   rider.pose(0,0,.042*Math.sin(now*1.2+id))
+  }
+  return bike.group
+ }:null)
  walkers=crowd(scene)
+ if(world)return
  // 重用挂旗字面，整段道路共用八张纹理。
  const flags=new Map()
  for(const a of titles){

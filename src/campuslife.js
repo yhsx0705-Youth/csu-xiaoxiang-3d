@@ -1,4 +1,5 @@
 // 校园现实生活玩法模块：校园卡钱包、信用分、跑腿/外卖顺路单、早八签到、主干道违停锁车、电量与校园门店消费
+import {world} from './worldGround.js'
 import * as T from 'three'
 import {floor} from './level.js'
 import snd from './audio.js'
@@ -75,6 +76,17 @@ const CLASSROOMS=[
  {name:'岳麓山校区 · 科教楼',x:-812,z:-2110,course:'《材料科学基础》'}
 ]
 
+// The projected Geo13 shoreline and entrances differ from the original campus.
+if(world){
+ const entrances=new Map([
+  ['704.6,303.4',[668,311]],['690.9,303.4',[667,304]],['713.7,303.4',[722.1,299]],
+  ['-478,-1818',[-475.2,-1802.2]],['403,112',[403,109]],['457,236',[452,242]],['-812,-2110',[-813.2,-2107.8]]
+ ])
+ for(const item of [...SHOPS,...CLASSROOMS,...ERRAND_POOL])for(const prefix of ['','f','t']){
+  const x=prefix+'x',z=prefix+'z',v=entrances.get(item[x]+','+item[z])
+  if(v)[item[x],item[z]]=v
+ }
+}
 function segDist(px,pz,ax,az,bx,bz){
  const dx=bx-ax,dz=bz-az,L2=dx*dx+dz*dz
  const t=L2>0?Math.max(0,Math.min(1,((px-ax)*dx+(pz-az)*dz)/L2)):0

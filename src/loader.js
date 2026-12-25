@@ -1,3 +1,4 @@
+import {world} from './worldGround.js'
 import {waterGarden} from './riparian.js'
 import * as T from 'three'
 import {makeLake,glazing,skytexture} from './water.js'
@@ -34,13 +35,14 @@ export async function unpack(buf,doc,offset,scene,draw,area){
    if(name==='图书馆 · 电子屏'||name.endsWith(' · 灯箱'))mat=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})
    g.setAttribute('position',attr(a.POSITION));g.setAttribute('normal',attr(a.NORMAL));g.setAttribute('color',attr(a.COLOR_0))
    if(a.TEXCOORD_0!==undefined)g.setAttribute('uv',attr(a.TEXCOORD_0))
-   if(mat.name==='lake'){scene.add(makeLake(g,draw));continue}
    if(name.startsWith('_')){models[name]=g;continue}
+   if(mat.name==='lake'){scene.add(makeLake(g,draw));continue}
    if(name.endsWith(' · 灯串'))mat=new T.MeshBasicMaterial({color:0xffbd54,side:T.DoubleSide})
    let m=new T.Mesh(g,mat);m.name=name;m.receiveShadow=true;m.castShadow=!['grass','road','pavers','brick','canal'].includes(mat.name)&&!name.includes('地形')
    scene.add(m)
   }
  }
+ if(world)return models
  const bark=new T.TextureLoader().load('data:image/jpeg;base64,BARKFILE')
  bark.colorSpace=T.SRGBColorSpace;bark.wrapT=T.RepeatWrapping;bark.repeat.y=2
  garden(scene,area,bark)

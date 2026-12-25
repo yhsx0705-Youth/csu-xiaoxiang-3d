@@ -3,8 +3,10 @@
 // - 真实 IDM 跟车排队防追尾、入弯减速、前方遇玩家主动刹车礼让与鸣笛；
 // - 受真实制动距离约束的物理碰撞与动量传递；GTA 征用后仅在视野外（>130m）回收补位。
 import * as T from 'three'
-import park from './parking.json'
+import {world,worldObstacle} from './worldGround.js'
+import parking from './parking.json'
 import {floor} from './level.js'
+const park=world?parking.filter(([,x,z])=>!worldObstacle(x,z)):parking
 const cells=new Map(),id=(x,z)=>Math.floor(x/10)*10000+Math.floor(z/10)
 for(const p of park){
  const [car,x,z]=p,r=car?3:1.4
@@ -115,7 +117,7 @@ for(let i=0;i<LOOP_DEFS.length;i++){
    a:Math.atan2(-st.fx,st.fz),
    lat:0,kvx:0,kvz:0,ox:0,oz:0,
    idx:(i*3+k*5)%8,
-   x:st.x,z:st.z,y:def.slope?floor(st.x,st.z):.22,
+   x:st.x,z:st.z,y:world||def.slope?floor(st.x,st.z):.22,
    pause:0,stolen:0,hitCd:0,waitT:0,honkCd:0
   }
   agents.push(ag);laneList.push(ag)
@@ -243,7 +245,7 @@ export function stepTraffic(dt){
    ag.a+=da*Math.min(1,dt*10)
    ag.x=nxt.x+nxt.nx*ag.lat+ag.ox
    ag.z=nxt.z+nxt.nz*ag.lat+ag.oz
-   ag.y=ag.loop.slope?floor(ag.x,ag.z):.22
+   ag.y=world||ag.loop.slope?floor(ag.x,ag.z):.22
   }
  }
 }
@@ -302,7 +304,8 @@ export function stealTrafficScooter(ag){
  return {x:ag.x,z:ag.z,yaw}
 }
 
-export function traffic(scene,models){
+export function traffic(scene,models,makeCyclist){
+ const nearby=new Map()
  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.51,metalness:.11,side:T.DoubleSide})
  const batches={},sphere=new T.SphereGeometry(1,9,7),o=new T.Object3D(),col=new T.Color()
  const people=new T.InstancedMesh(sphere,new T.MeshLambertMaterial(),2200)
@@ -347,17 +350,26 @@ export function traffic(scene,models){
   }
   lastTick=now
   j=num=0
+  for(const group of nearby.values())group.visible=false
+  let riderCount=0
   const {x:X,y:Y,z:Z}=cam.position
   for(let b of Object.values(batches))b.count=0
   for(const [c,x,z,a,k,y] of park){
    if((x-X)**2+(z-Z)**2>(compact?c?154**2:64**2:c?333**2:137**2)||Y>(c?325:154))continue
-   add(c,x,z,a,k,y)
+   add(c,x,z,a,k,world?floor(x,z):y)
   }
   for(const ag of agents){
    if(ag.stolen>0)continue
    // 拉大剔除半径至 320m，确保视野内永不突兀空刷
    if((ag.x-X)**2+(ag.z-Z)**2>(compact?165**2:320**2)||Y>245)continue
-   add(ag.car,ag.x,ag.z,ag.a,ag.idx,ag.y,1,!ag.car)
+   if(makeCyclist&&!ag.car&&riderCount<5&&(ag.x-X)**2+(ag.z-Z)**2+(ag.y-Y)**2<(compact?13:25)**2){
+    if(!nearby.has(ag)){
+     const bike=makeCyclist(ag.idx)
+     nearby.set(ag,bike);scene.add(bike)
+    }
+    const b=nearby.get(ag);b.visible=true;b.position.set(ag.x,ag.y,ag.z);b.rotation.y=Math.PI-ag.a
+    b.userData.pose?.(now,ag.v);riderCount++
+   }else add(ag.car,ag.x,ag.z,ag.a,ag.idx,ag.y,1,!ag.car)
   }
   people.count=j;shadow.count=num
   for(let b of [...Object.values(batches),people,shadow])b.instanceMatrix.needsUpdate=true
