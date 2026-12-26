@@ -62,9 +62,13 @@ const sky=makeSky({s,camera,scene,canvas,keys,zone:()=>zone,command,land:()=>{
  lastGround=s.y;crowd.reset(s,zone);clear();ui.visible(s.visible);save()}})
 const rush=rushHour(scene,s,{play,toast,dialog,save,ride,stop,crowd,travel,zone:()=>zone,ground:y=>lastGround=y})
 const stroll=evening(scene,s,{play,toast,dialog,save,travel,seat,zone:()=>zone,ground:y=>lastGround=y})
-const links=roads(scene,s,{load:id=>openZone(id,sun.material,()=>{}),zone:()=>zone,toast,cross(fresh,[dx,dy,dz]){
+const links=roads(scene,s,{load:id=>openZone(id,sun.material,()=>{}),zone:()=>zone,toast,cross(fresh,[dx,dy,dz],routeId){
+ const prevId=s.id
  zone=fresh;location=campuses.find(c=>c.id===fresh.H.id)
- travelIndex=location.places.findIndex(p=>p.to===s.id)
+ let ti=location.places.findIndex(p=>p.routeId===routeId&&p.to===prevId)
+ if(ti<0)ti=location.places.findIndex(p=>p.to===prevId)
+ if(ti<0)ti=0
+ travelIndex=ti
  for(const p of [s,...crowd.list,...crowd.bikes]){p.x+=dx;p.y+=dy;p.z+=dz}
  lastGround+=dy
  s.id=location.id;s.campus=location.name;s.nearest=location.places[travelIndex];s.place=s.nearest.name
@@ -75,7 +79,7 @@ const gtaLaw=createGtaLaw(scene,s,gta,{toast,play,save})
 const gtaTraffic=createGtaTraffic(scene,s,{onCollision:info=>gtaLaw.onCollision(info)})
 const gtaStory=createGtaStory(s,{campuses,travel,toast,play,save})
 const gtaLife=createGtaCampusLife(s,{campuses,toast,play,save})
-const gtaHud=createGtaHud(s,{gta,story:gtaStory,life:gtaLife,release})
+const gtaHud=createGtaHud(s,{gta,story:gtaStory,life:gtaLife,links,campuses,travel,ride,release,toast})
 function fly(){
  if(s.sky){sky.land();return}
  if(s.panel)close()
@@ -95,9 +99,9 @@ function menuChoice(v){
   dialog('开放日','走近建筑按 E 进入，X 可随时返回校园。',[9,10,11,12,13,15].map(i=>({label:xx.places[i].name+'　·　'+roomNames[xx.places[i].type],run:()=>travel(xx,i)})));return
  }
  if(v==='route'){
-  dialog('三校骑行','选择一段路，把方向标放到本校出口。按 G 叫车。沿指示牌通过校界，全程保留天气、车速和视角。\n\n校外街景经过简化，仅供游戏探索。',campuses.flatMap(c=>c.places.flatMap((p,i)=>p.to?[{label:c.name+'　→　'+p.name.slice(1),run:()=>{
-    const r=campuses.find(z=>z.id===p.to),dest=r.id==='lunan'?0:r.id==='xiaoxiang'?2:1
-    const guide=()=>{links.navigate(r,dest)}
+  dialog('三校骑行（校内 / 校外双线）','选择跨校路线，将导航标放到对应出口。按 G 叫车，沿指路龙门架即可无缝跨过校界。\n\n· 校内路线（问渠/体育场）：限速 25，不查头盔\n· 校外路线（清水路/后湖、麓山南路）：有红绿灯与交警查头盔（按 U 戴盔）',campuses.flatMap(c=>c.places.flatMap((p,i)=>p.to?[{label:c.name+'　→　'+p.name.slice(1),run:()=>{
+    const r=campuses.find(z=>z.id===p.to),dest=r.id==='lunan'?0:r.id==='xiaoxiang'?9:1
+    const guide=()=>{links.navigate(r,dest,p.routeId)}
     if(s.id===c.id){if(indoor)leave();guide()}else travel(c,i).then(guide)
   }}]:[])));return
  }
@@ -392,7 +396,8 @@ function controls(){
  if(s.lap){s.prompt='';s.target=null}
  s.objective=event.valid()?(s.lap?'按 J 结束计时赛':'按 J 参加环场计时赛'):s.quest?s.quest.text:s.boost>0?'活力加速　'+Math.ceil(s.boost)+' s':''
  if(s.street){s.place=s.street;s.objective=s.roadText}
- if(s.storyText&&!s.lap&&!s.street)s.objective=s.storyText
+ else if(s.campusRouteText){s.place='校内跨校通道';s.objective=s.campusRouteText}
+ if(s.storyText&&!s.lap&&!s.street&&!s.campusRouteText)s.objective=s.storyText
  s.focus=null
  if(s.nav&&!s.street&&!indoor){
   const p=s.nav,d=dist(s,p),q=new T.Vector3(p.x,zone.ground(p.x,p.z)+2.8,p.z).project(camera)
@@ -411,6 +416,7 @@ function keyPress(e){
  if(k==='KeyU'&&!s.panel&&!gtaHud.isOpen()){gta.toggleHelmet();return}
  if(k==='KeyO'&&!s.panel){gtaHud.openModal('story');return}
  if(k==='KeyI'&&!s.panel){gtaHud.openModal('life');return}
+ if(k==='KeyY'&&!s.panel){gtaHud.openModal('routes');return}
  if(gtaHud.isOpen())return
  if(k==='KeyH'||k==='Tab'||k==='KeyM'){panel(k==='KeyH'?'help':k==='Tab'?'settings':'map');return}
  if(s.panel)return

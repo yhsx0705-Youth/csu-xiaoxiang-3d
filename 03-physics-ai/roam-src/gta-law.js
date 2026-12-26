@@ -126,29 +126,29 @@ export function createGtaLaw(scene, s, gta, { toast, play, save }) {
         }
       }
 
-      // 查头盔：仅校外市政路 + 骑行 + 未戴头盔时生效，给予 3.5 秒停车戴盔缓冲
+      // 查头盔：仅校外市政路（麓山南路 / 清水路·后湖校外路线）+ 骑行 + 未戴头盔时生效，给予 3.5 秒停车戴盔缓冲；校内路线绝不查头盔
       if (s.ride && !s.helmet && Math.abs(s.velocity) > 1.2) {
         streetGrace += dt;
         const remain = Math.max(0, 3.5 - streetGrace);
-        s.lawAlert = `市政路交警执勤：请按 U 戴头盔（${remain.toFixed(1)}s）`;
+        s.lawAlert = `校外路线交警查头盔：请按 U 戴盔（${remain.toFixed(1)}s）· 抓到罚 ¥20`;
         if (streetGrace >= 3.5 && fineCooldown <= 0) {
           streetGrace = 0;
           fineCooldown = 7;
           if (s.gtaMode === 'gta') {
-            gta.addWanted(1, '市政路未戴头盔逃逸');
+            gta.addWanted(1, '校外路线未戴头盔逃逸');
             spawnChasers();
           } else {
-            applyFine(20, `${s.street}未戴头盔`);
+            applyFine(20, `${s.street}未戴头盔被交警查获`);
           }
         }
       } else {
         streetGrace = 0;
-        if (s.lawAlert.startsWith('市政路交警')) s.lawAlert = '';
+        if (s.lawAlert.startsWith('校外路线交警')) s.lawAlert = '';
       }
     } else {
       s.signalState = null;
       streetGrace = 0;
-      if (s.lawAlert.startsWith('市政路交警')) s.lawAlert = '';
+      if (s.lawAlert.startsWith('校外路线交警')) s.lawAlert = '';
     }
 
     // 2. GTA 追击星级 & 保卫处保安实体追捕

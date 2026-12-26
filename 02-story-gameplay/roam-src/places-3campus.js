@@ -106,6 +106,7 @@ export const campuses=[
     "z": 715.0,
     "type": "lunan",
     "to": "lunan",
+    "routeId": "lushannan",
     "yaw": 3.07917,
     "pitch": -0.03,
     "door": [
@@ -308,16 +309,17 @@ export const campuses=[
     ]
    },
    {
-    "name": "往麓南 · 清水路",
-    "x": -356.0,
-    "z": -517.0,
+    "name": "往麓南 · 校内路线（问渠/体育场）",
+    "x": -560.0,
+    "z": -760.0,
     "type": "lunan",
     "to": "lunan",
-    "yaw": 0.0,
-    "pitch": -0.035,
+    "routeId": "campus_inner",
+    "yaw": -1.52,
+    "pitch": -0.03,
     "door": [
-     -356.0,
-     -521.0
+     -554.0,
+     -760.0
     ]
    },
    {
@@ -331,6 +333,20 @@ export const campuses=[
     "door": [
      366.72,
      82.93
+    ]
+   },
+   {
+    "name": "往麓南 · 校外路线（北二门/后湖）",
+    "x": 0.0,
+    "z": -225.0,
+    "type": "lunan",
+    "to": "lunan",
+    "routeId": "qingshui_outer",
+    "yaw": 0.0,
+    "pitch": -0.03,
+    "door": [
+     0.0,
+     -229.0
     ]
    }
   ]
@@ -424,11 +440,12 @@ export const campuses=[
     ]
    },
    {
-    "name": "往岳麓山 · 楚怡路",
+    "name": "往岳麓山 · 麓山南路",
     "x": 43.0,
     "z": -557.0,
     "type": "yuelu",
     "to": "yuelu",
+    "routeId": "lushannan",
     "yaw": 0.09967,
     "pitch": -0.03,
     "door": [
@@ -437,16 +454,17 @@ export const campuses=[
     ]
    },
    {
-    "name": "往潇湘 · 升华园南",
-    "x": 0.0,
-    "z": 373.0,
+    "name": "往潇湘 · 校内路线（升华南门）",
+    "x": -4.4,
+    "z": 379.6,
     "type": "xiaoxiang",
     "to": "xiaoxiang",
-    "yaw": 2.45586,
-    "pitch": -0.04,
+    "routeId": "campus_inner",
+    "yaw": 1.68,
+    "pitch": -0.035,
     "door": [
-     -2.5,
-     376.0
+     -8.0,
+     380.0
     ]
    },
    {
@@ -460,6 +478,20 @@ export const campuses=[
     "door": [
      154.0,
      -289.5
+    ]
+   },
+   {
+    "name": "往潇湘 · 校外路线（清水路/后湖）",
+    "x": -2.0,
+    "z": 382.0,
+    "type": "xiaoxiang",
+    "to": "xiaoxiang",
+    "routeId": "qingshui_outer",
+    "yaw": -2.42,
+    "pitch": -0.035,
+    "door": [
+     2.0,
+     386.0
     ]
    }
   ]
