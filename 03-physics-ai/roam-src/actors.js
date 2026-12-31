@@ -4,6 +4,10 @@
  * Each body uses a single indexed surface with per-vertex finish and a 16-joint rig.
  */
 import * as T from 'three'
+import {studentLook,viewSample} from './student-model.js'
+import {hairFor} from './student-hair.js'
+import {wristOffset} from './student-pose.js'
+import {animateWheels,gait,sampleVehicle,shoeCycle,vehiclePose} from './actor-motion.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
 const PI=Math.PI, X=PI*.5, TAU=PI*2, sin=Math.sin, cos=Math.cos, clamp=T.MathUtils.clamp
@@ -166,6 +170,12 @@ function part(key,build,fp=false){
 function attach(parent,o,x=0,y=0,z=0){o.position.set(x,y,z);parent.add(o);return o}
 function group(name){const g=new T.Group();g.name=name;return g}
 
+// A missing distance also restores the full model when a pooled actor moves indoors.
+function distant({distance,low},wasFar){
+ const threshold=low?(wasFar?10:13):(wasFar?17:21)
+ return Number.isFinite(distance)&&distance>threshold
+}
+
 // Clothes, shoes, skin and hair vary independently of walk cadence and stature.
 const sets=[
  [0x185963,0x182b3b,0x172536,TEAL,0x26394b],
@@ -295,6 +305,59 @@ function limbs(g,o,d){
  g.ball([-d.a*.02,-.04,-.032],[.021,.039,.018],s===0?H:skin,soft,[-.21,0,0],6)
 }
 
+// Bake in the same bind pose as the detailed outfit. Each moving part keeps
+// its original joint, even where a stripe or seam is smaller than a pixel.
+function distantStudent(g,o,bones,hip,body,head,pack,pairs){
+ const {s,skin,top,pants,bag,hair,trim,woman}=o
+ const at=bone=>g.anchor(bones,bone)
+ at(hip)
+ g.loft([[-.06,.15,.087],[.073,.18,.11]],pants,cloth,8)
+ at(body)
+ g.loft([[-.01,.19,.128],[.18,woman?.148:.166,.106],[.44,.218,.121],[.526,.115,.084]],top,cloth,8)
+ g.cyl([0,.55,0],.065,.109,skin,soft,zero,5)
+ if(o.hood)g.loft([[.431,.143,.086,.094],[.53,.182,.113,.083],[.57,.113,.08,.081]],tone(top,.78),cloth,6)
+ else if(s%3===2)g.box([0,.353,-.126],[.22,.051,.012],trim)
+ if(o.pack){
+  at(pack)
+  g.loft([[.061,.121,.053,.154],[.145,.158,.096,.158],[.435,.135,.072,.148]],bag,cloth,8)
+  g.box([0,.37,.23],[.071,.04,.009],trim)
+  for(const a of [-1,1])g.box([a*.125,.36,-.091],[.036,.31,.032],bag,cloth,[.15,0,.1*a])
+ }
+ at(head)
+ g.loft([[0,.058,.061,-.018],[.087,.11,.102,-.015],[.185,.098,.098]],skin,soft,8)
+ g.loft([[.135,.115,.13],[.189,.122,.131],[.25,.065,.069,.008]],hair,cloth,8)
+ if(woman&&s%3!==1){
+  g.loft([[-.071,.111,.074,.07],[.06,.129,.106,.038],[.167,.113,.1,.029]],hair,cloth,6)
+ }else{
+  g.loft([[.019,.087,.057,.069],[.163,.117,.088,.043]],hair,cloth,6)
+  if(woman)g.loft([[0,.031,.036,.18],[.187,.068,.063,.137],[.245,.046,.043,.12]],hair,cloth,5)
+ }
+ if(o.cap){
+  g.loft([[.157,.134,.142],[.211,.127,.135],[.265,.057,.059]],bag,cloth,8)
+  g.box([0,.166,-.138],[.211,.019,.14],bag)
+ }
+ for(const d of pairs){
+  at(d.leg)
+  g.loft([[-.449,.066,.068],[-.246,.079,.084],[.053,.097,.103]],pants,cloth,6)
+  at(d.calf)
+  g.loft([[-.415,.046,.052],[-.19,.069,.074],[.028,.066,.071]],pants,cloth,6)
+  at(d.foot)
+  g.loft([[-.082,.061,.135,-.054],[-.045,.062,.137,-.054],[.023,.05,.067]],IVORY,soft,6)
+  at(d.arm)
+  g.loft([[-.319,.06,.057],[-.065,.08,.078],[.057,.057,.058]],top,cloth,6)
+  g.cyl([0,-.132,0],.079,.047,trim,cloth,zero,6)
+  at(d.fore)
+  g.loft([[-.269,.052,.054],[.021,.066,.067]],top,cloth,6)
+  at(d.hand)
+  g.loft([[-.119,.029,.032],[-.056,.045,.046],[.019,.032,.033]],skin,soft,5)
+ }
+}
+
+function distantHelmet(g){
+ g.loft([[.123,.134,.146,.016],[.201,.147,.172,.018],[.271,.104,.115,.016],[.295,.032,.038,.014]],0xf2f3ea,satin,10)
+ g.box([0,.173,-.134],[.228,.023,.182],TEAL,satin,[-.09,0,0])
+}
+
 // Two-link inverse kinematics, using an explicit bend direction at knees and elbows.
 const reach=V(),bend=V(),mid=V(),lower=V(),counter=new T.Quaternion(),invBody=new T.Quaternion(),target=V()
 function solve(start,joint,tip,goal,pole,L,M){
@@ -311,9 +374,131 @@ function solve(start,joint,tip,goal,pole,L,M){
  joint.quaternion.premultiply(counter.copy(start.quaternion).invert())
 }
 const kPole=V(0,0,-1)
-function handle(a,turn){
- const angle=-turn*.27,d=.285*a
- return [cos(angle)*d+.105*sin(angle),1.057,-.56+.105*cos(angle)-sin(angle)*d]
+// Lightweight open-face helmet; the shell surrounds the tallest existing cap.
+// It hangs from the neck joint so looking, turning and leaning carry it together.
+function helmetShell(g){
+ const white=0xf2f3ea
+ g.loft([[.128,.126,.129,.014,.74],[.151,.141,.16,.018],[.209,.139,.165,.019],
+  [.256,.115,.134,.017],[.284,.073,.082,.016],[.295,.023,.033,.014]],white,satin,22)
+ g.loft([[.123,.127,.13,.014],[.135,.134,.142,.017]],graphite,soft,22)
+ g.ball([0,.171,-.125],[.129,.017,.104],graphite,satin,[-.084,0,0],16)
+ g.ball([0,.18,-.126],[.122,.012,.102],TEAL,satin,[-.09,0,0],16)
+ g.box([0,.191,.185],[.076,.019,.005],TEAL,ink,zero,.002)
+ for(const a of [-1,1]){
+  g.ball([.131*a,.138,.016],[.013,.044,.052],graphite,soft)
+  g.cyl([.143*a,.141,.011],.017,.009,chrome,alloy,axisZ,10)
+  g.cyl([.149*a,.141,.011],.011,.005,TEAL,satin,axisZ,10)
+  g.rod([.119*a,.126,.006],[.094*a,.035,-.046],.008,DARK,soft)
+  g.rod([.094*a,.035,-.046],[.047*a,-.003,-.061],.007,DARK,soft)
+  g.ball([a*.038,.275,-.056],[.012,.006,.031],graphite,soft,[.54,0,0],10)
+  g.ball([a*.116,.212,.089],[.009,.013,.046],TEAL,satin,[0,-a*.53,0],10)
+ }
+ g.box([0,-.006,-.062],[.103,.016,.015],DARK,soft)
+ g.box([.027,-.005,-.068],[.021,.018,.012],RED,ink)
+}
+// Lift only the visor and the upper strap attachments on the human head rig.
+function fittedShell(g,far){
+ if(far)distantHelmet(g)
+ else helmetShell(g)
+ for(let i=1;i<g.xyz.length;i+=3)g.xyz[i]+=.036*T.MathUtils.smoothstep(g.xyz[i],.006,.118)
+}
+// Accessories are attached to the same articulated neck and chest as the
+// source GLBs. One cached surface per item, independent visibility per wearer.
+function frames(g,round){
+ const metal=round?0xa18462:0x3a2e29
+ for(const side of [-1,1]){
+  const rim=[]
+  for(let k=0;k<=24;k++){
+   const t=TAU*k/24,x=.034*side+.028*cos(t)
+   rim.push([x,.104+sin(t)*(round?.022:.020),-.134+.007*(x/.063)**2])
+  }
+  g.line(rim,round?.00096:.00134,metal,alloy,6)
+  g.line([[.062*side,.109,-.127],[.073*side,.109,-.112],[.078*side,.105,-.009],[.076*side,.095,.005]],.0017,metal,alloy)
+  g.box([side*.061,.109,-.128],[.006,.004,.003],0xdbbb78,alloy)
+ }
+ g.line([[-.008,.109,-.134],[0,.112,-.136],[.008,.109,-.134]],.0015,metal,alloy)
+}
+function addLenses(frame,round){
+ const glass=shared('眼镜镜片',()=>new T.MeshPhongMaterial({
+  color:0x819fab,specular:0xbdd9dd,shininess:58,transparent:true,
+  opacity:.08,depthWrite:false,side:T.DoubleSide,forceSinglePass:true
+ }))
+ const circle=shared('镜片曲面',()=>new T.CircleGeometry(1,36))
+ for(const side of [-1,1]){
+  const lens=attach(frame,new T.Mesh(circle,glass),side*.034,.104,-.131)
+  lens.scale.set(.0276,round?.0216:.0196,1)
+  lens.rotation.y=-side*.12
+ }
+}
+// Dimensions are measured at the three pullover necklines in the IK bind pose.
+function collar(g,index){
+ const [rx,rz,cz,front,back,c]=[
+   [.077,.054,-.006,.504,.540,0x95333b],
+   [.056,.048,-.004,.532,.560,0x665e87],
+   [.064,.050,.003,.528,.549,0x226c60],
+ ][index/2]
+ const count=48
+ for(let ring=0;ring<4;ring++){
+  const margin=[-.004,-.002,.007,.010][ring]
+  for(let i=0;i<count;i++){
+   const a=TAU*i/count,x=sin(a),z=-cos(a)
+   const y=mix(front,back,.5+.5*z)+[.004,.006,.002,-.003][ring]
+   const start=g.xyz.length/3
+   g.point(x*(rx+margin),y,cz+z*(rz+margin),x*.42,.87,z*.42,
+     tone(c,[.5,.96,.82,.59][ring]),cloth)
+   if(ring){
+    const next=i===count-1?start-count+1:start+1
+    g.idx.push(start-count,next,start,start-count,next-count,next)
+   }
+  }
+ }
+}
+function clubCamera(g){
+ for(const side of [-1,1]){
+  g.line([[.074*side,.481,-.113],[.092*side,.405,-.156],[.103*side,.342,-.186],[.078*side,.262,-.213]],.006,0x674832,cloth)
+  g.box([.086*side,.292,-.202],[.013,.021,.013],0xb3aca1,alloy,[.34,0,0])
+ }
+ g.box([0,.223,-.218],[.163,.093,.052],0x202930,soft,zero,.01)
+ g.box([0,.258,-.218],[.165,.022,.055],0xc7c8bf,alloy,zero,.005)
+ g.box([.014,.277,-.22],[.052,.025,.044],0x242f34,satin,zero,.006)
+ g.cyl([-.052,.275,-.218],.012,.01,0x17181c,satin)
+ for(const [r,z,c,f] of [[.044,-.249,DARK,satin],[.041,-.268,0x8d8881,alloy],[.039,-.279,0x15202b,satin],[.029,-.285,0x315778,lens]])
+  g.cyl([.009,.22,z],r,.018,c,f,axisX,24)
+ g.ball([.016,.232,-.295],[.006,.004,.001],0x89b0c0,lens)
+}
+function accessories(head,body){
+ let last=-1,item=null,hair=null,mouth=null,neckline=null
+ return (index,distance,tool,ride,showHair)=>{
+  if(last!==index){
+   item?.removeFromParent()
+   mouth?.removeFromParent()
+   neckline?.removeFromParent()
+   hair?.removeFromParent()
+   hair=null
+   last=index
+   const seam=[.602,.5935,.602,.595,.6015,.602][index]
+   // A recessed oral cavity closes the GLB's open lip seam at all view angles.
+   mouth=attach(head,part('口腔内侧',g=>g.ball(zero,[.030,.011,.008],0x331718,cloth,zero,12)),
+    0,seam-.566,index===5?-.117:-.106)
+   neckline=index%2===0?attach(body,part('针织领边 '+index,g=>collar(g,index))):null
+   item=null
+   if(index===2||index===3){
+    item=attach(head,part(index===2?'细金属框':'深色圆框',g=>frames(g,index===2)))
+    addLenses(item,index===2)
+   }
+   if(index===5)item=attach(body,part('摄影社 · 相机',clubCamera))
+  }
+  if(showHair&&!hair)hair=attach(head,hairFor(index))
+  if(hair)hair.visible=showHair
+  mouth.visible=distance<11||!Number.isFinite(distance)
+  if(neckline)neckline.visible=mouth.visible
+  if(!item)return
+  item.visible=distance<12||!Number.isFinite(distance)
+  if(index===5){
+   item.visible&&=!tool
+   item.rotation.x=ride?-.05:0
+  }
+ }
 }
 const grips={
  1:[[.111,.347,-.357],[.18,.305,-.324]],
@@ -332,7 +517,8 @@ function propPose(m,item,k,a){
  }
 }
 const T0=.423,T1=.414,A0=.294,A1=.27
-export function makeHuman(seed=0){
+export function makeHuman(seed=0,{uniform=false}={}){
+ const look=uniform?null:studentLook(seed)
  const id=seed===0?0:(1+(Math.abs(Math.trunc(seed))-1)%12),o=outfit(id)
  const root=group(id===0?'行者 · 玩家':'同学 '+seed),bones=[]
  function bone(name,parent,x=0,y=0,z=0){
@@ -345,7 +531,7 @@ export function makeHuman(seed=0){
  const pairs=[-1,1].map(a=>{
   let tag=a<0?'左':'右',leg=bone(tag+'髋',hip,.089*a),calf=bone(tag+'膝',leg,0,-T0),foot=bone(tag+'足',calf,0,-T1)
   let arm=bone(tag+'肩',body,.21*a,.456,0),fore=bone(tag+'肘',arm,0,-A0),hand=bone(tag+'腕',fore,0,-A1)
-  return {a,leg,calf,foot,arm,fore,hand,bones,pole:V(a*.37,0,1)}
+  return {a,leg,calf,foot,arm,fore,hand,bones,pole:V(a*.37,0,1),step:{}}
  })
  const geo=surface('student'+id,g=>{
   g.anchor(bones,hip);g.ball([0,.032,0],[.181,.103,.106],o.pants)
@@ -353,14 +539,26 @@ export function makeHuman(seed=0){
   g.anchor(bones,head);face(g,o)
   for(let d of pairs)limbs(g,o,d)
  })
+ const coarse=id?surface('student-far'+id,g=>distantStudent(g,o,bones,hip,body,head,pack,pairs)):null
  const skin=attach(root,new T.SkinnedMesh(geo,wardrobe))
  skin.add(hip);skin.castShadow=true;skin.receiveShadow=true
  skin.bind(new T.Skeleton(bones));skin.boundingSphere=new T.Sphere(V(0,.86,0),1.24)
  const height=id===0?1:(o.woman?.949:1.004)+.026*sin(seed*31.17)
- let phase=id===0?0:seed*2.4,lastItem=0,tool=null
- const props={}
+ const cycle={phase:Math.abs(seed*.381966)%1},bike=vehiclePose()
+ let lastItem=0,tool=null,helmet=null,prevX=Infinity,prevZ=Infinity,forward=1,lateral=0
+ let far=false
+ const props={},wear=accessories(head,body)
  function animate(p={}){
-  const {time=0,speed=0,dt=0,turn=0,ride=false,sit=false,jump=false,chat=false,kick=0,aim=0}=p
+  const {time=0,speed=0,dt=0,ride=false,sit=false,jump=false,chat=false,kick=0,aim=0}=p
+  if(id&&look&&!Number.isFinite(p.distance))p=viewSample(root,p)
+  const student=look?.apply(skin,p)
+  if(student){
+   far=distant(p,far)
+   root.userData.eyeHeight=student.height*.927
+  }else if(coarse&&(skin.geometry===geo||skin.geometry===coarse)){
+   far=distant(p,far)
+   skin.geometry=far?coarse:geo
+  }
   const item=!ride&&id===0?(p.item||0):0
   if(item!==lastItem){
    if(tool)tool.visible=false
@@ -371,46 +569,120 @@ export function makeHuman(seed=0){
    lastItem=item
   }
   if(tool)propPose(tool,item,kick,aim)
-  const scale=ride?1:height
-  skin.scale.set(scale,scale,scale)
+  if(student)wear(look.index,p.distance,tool,ride,look.close)
+  const scale=ride?1:student?student.height/1.695:height
+  skin.scale.setScalar(scale)
   pack.scale.setScalar(sit?.001:1)
+  if(p.helmet&&!helmet)helmet=attach(head,part('安全头盔',helmetShell))
+  if(helmet){
+   helmet.visible=!!p.helmet
+   if(student){
+    helmet.scale.set(.797,.841,.858)
+    helmet.position.set(0,-.005,-.021)
+    helmet.geometry=surface(far?'贴合头盔 · 远':'贴合头盔',g=>fittedShell(g,far))
+   }else helmet.geometry=far?surface('安全头盔 · 远',distantHelmet):surface('安全头盔',helmetShell)
+  }
   const t=time+seed*1.974,breathe=.005*sin(t*2.7)
   const fast=p.run?1:clamp((Math.abs(speed)-2.48)/2,0,1)
-  const walking=ride||sit||jump?0:clamp(Math.abs(speed)*.84,0,1)
-  const stride=.286+fast*.145
-  phase=(phase+clamp(dt,0,.12)*TAU*clamp(speed/(stride*4),-2.46,2.46))%TAU
-  let sway=sin(phase),beat=cos(phase*2)
-  const lift=walking*(.012+.024*fast)
-  const y=ride?.807:sit?.45/scale+.067:jump?.913:.903-walking*(.029+.064*fast)+beat*lift+fast*walking*.043*sway**6
-  hip.position.set(walking*.022*cos(phase),y,ride?.105:0)
-  body.rotation.set(ride?-.129:sit?-.02:-.032-walking*(.02+.127*fast)+breathe,ride?-.21*turn:-sway*walking*.098,ride?turn*.085:.016*walking*cos(phase))
+  const stumble=ride||sit||jump||tool?0:clamp(Math.max(p.stumble||0,p.motion?.impact||0),0,1)
+  const dodge=ride||sit||jump||tool?0:clamp(p.dodge||0,-1,1)
+  const onFoot=!ride&&!sit&&!jump
+  // Measure the actual local walk direction, including reversed and lateral input.
+  // Arrival after a teleport or a mount must not result in a giant stride.
+  const dx=root.position.x-prevX,dz=root.position.z-prevZ
+  const moved=Math.hypot(dx,dz)
+  const moving=onFoot&&dt>0&&moved>1e-5&&moved<Math.max(.4,Math.abs(speed)*dt*2.4)
+  if(moving){
+   const yaw=root.rotation.y
+   forward=-(dx*sin(yaw)+dz*cos(yaw))/moved
+   lateral=(dx*cos(yaw)-dz*sin(yaw))/moved
+  }else if(!onFoot||Math.abs(speed)<.02){
+   forward=1;lateral=0
+  }
+  prevX=root.position.x;prevZ=root.position.z
+  gait(!onFoot?0:moving?moved/dt:speed,dt,scale,fast,cycle.phase,cycle)
+  const walking=cycle.strength,sway=sin(TAU*cycle.phase)
+  let y=ride?.807:sit?.45/scale+.067:jump?.913:.903-.019*walking+.012*walking*cos(TAU*cycle.phase*2)-.09*stumble
+  const hipX=walking*.019*sway+.029*dodge
+  if(onFoot){
+   for(const d of pairs){
+    const foot=shoeCycle(cycle,d.a===1?0:.5,d.step)
+    const along=foot.stride*cycle.half
+    const dx=clamp(along*lateral,-.07,.07)-hipX+.014*d.a
+    const dz=-along*forward+.007-.052*d.a*lateral*walking
+    foot.x=dx;foot.z=dz
+    // Project the pelvis into both legs' reachable volumes to avoid foot skating.
+    y=Math.min(y,.083+foot.clearance+Math.sqrt(Math.max(.01,(T0+T1-.001)**2-dx*dx-dz*dz)))
+   }
+  }
+  hip.position.set(hipX,y,ride?.105:0)
+  if(ride){
+   sampleVehicle(bike,p)
+   hip.quaternion.copy(bike.chassis)
+   hip.position.applyQuaternion(bike.chassis).add(bike.offset)
+   const tuck=.17+.33*Math.abs(bike.angle)+.048*bike.brake+(bike.boost?.045:0)+.061*bike.impact
+   body.rotation.set(-tuck,bike.angle*.48-.09*bike.slip,-.1*bike.lean)
+   head.rotation.set(tuck-bike.dive+breathe,bike.angle*.8+.17*bike.slip,.44*bike.lean)
+  }else{
+   hip.quaternion.identity()
+   body.rotation.set(sit?-.02:-.032-walking*(.02+.115*fast)*forward+breathe-.29*stumble,
+    -.084*sway*walking+.084*dodge,
+    .016*walking*cos(TAU*cycle.phase)-.18*dodge-.11*lateral*walking)
+   head.rotation.set(.032+(chat?.127*sin(8.9*t):breathe)+.13*stumble,
+    chat?.105*sin(3*t):.135*sin(.96*t)+sway*.062*walking+.28*dodge,
+    .03*cos(2*t)+.064*dodge)
+  }
+  if(student&&!ride){
+   const aim=look.direction
+   head.rotation.y=mix(head.rotation.y,aim.yaw-body.rotation.y,aim.weight)
+   head.rotation.x+=aim.weight*(aim.pitch+.009*sin(1.08*t))
+   head.rotation.z*=1-.62*aim.weight
+  }
   invBody.copy(body.quaternion).invert()
-  head.rotation.set((ride?.12:.032)+(chat?.127*sin(8.9*t):breathe),ride?-.37*turn:chat?.105*sin(3*t):.147*sin(.96*t)+sway*.086*walking,.03*cos(2*t))
   for(let d of pairs){
-   let a=d.a,cycle=phase+(a===1?0:PI),front=sin(cycle),rise=Math.max(0,-cos(cycle))
-   if(ride)target.set(.114*a,.284,-.128).sub(hip.position)
+   const {a,step:foot}=d
+   const slim=student&&look.index%2===0
+   if(student)d.arm.position.set(a*(slim?.158:.173),slim?.416:.419,0)
+   if(ride)target.set(.114*a,.284-y,-.233)
    else if(sit)target.set(.104*a,.087,-.46).sub(hip.position)
    else if(jump)target.set(.12*a,-.61+a*.055,.185-a*.152)
-   else target.set(.103*a,.083+rise*(.162+.124*fast)*walking,-.018+front*stride*walking).sub(hip.position)
+   else target.set(d.leg.position.x+foot.x,.083+foot.clearance-y,foot.z)
    solve(d.leg,d.calf,d.foot,target,kPole,T0,T1)
-   d.foot.rotation.x+=jump?-.28:ride?.035:-.26*rise*walking
+   d.foot.rotateX(jump?-.28:ride?.035:sit?0:foot.pitch)
    if(ride){
-    target.set(...handle(a,turn)).sub(hip.position).applyQuaternion(invBody);target.y+=.045
+    // Solve in chassis space before shared pitch and banking are applied.
+    target.set(.285*a,1.057,.105)
+    if(student)target.add(wristOffset)
+    target.applyQuaternion(bike.steering)
+    target.z-=.56+.105;target.y-=y
+    target.applyQuaternion(invBody)
+    if(!student)target.y+=.045
    }else if(tool){
     target.set(...grips[item][a<0?0:1]);target.y+=item===4?aim*.075:item===5?aim*.22:0; if(item===5)target.z+=aim*.1
    }else if(sit)target.set(.138*a,.16,-.327)
    else if(jump)target.set(.513*a,.318,.216*a)
    else if(chat&&a===1)target.set(.331,.324+.066*sin(5.1*t),-.317)
-   else target.set(a*(.242+.009*cos(t)), -.09+.158*fast*walking+walking*.062*front*front+breathe, -.044-front*walking*(.227+.091*fast)-walking*.148*fast)
+   else {
+    const swing=foot.stride*walking
+    target.set(a*((slim?.21:student?.229:.242)+.009*cos(t)+.14*stumble)+.025*dodge,
+     -.09+.158*fast*walking+.062*swing*swing+breathe+.23*stumble,
+     -.044+swing*forward*(.227+.091*fast)-walking*.148*fast-.18*stumble)
+   }
    if(ride||tool||sit||chat)d.pole.set(a*.42,-.95,.49)
    else d.pole.set(a*.37,0,1)
    solve(d.arm,d.fore,d.hand,target,d.pole,A0,A1)
+   if(student&&ride)d.hand.quaternion.multiply(invBody).multiply(bike.steering)
+   else if(student&&!tool&&!jump){
+    d.hand.rotateZ(-a*(.062+.02*sin(t)))
+    d.hand.rotateY(a*.13)
+   }
   }
  }
  root.userData.animate=animate
+ root.userData.student=look
  root.userData.shotPose=(muzzle,eject)=>tool&&shotPose(tool,lastItem,muzzle,eject)
  root.userData.eyeHeight=height*1.583
- root.userData.dispose=()=>skin.skeleton.dispose()
+ root.userData.dispose=()=>{look?.dispose();skin.skeleton.dispose()}
  animate()
  return root
 }
@@ -496,16 +768,66 @@ function steer(g,c){
   g.ball([a*.292,1.25,.051],[.066,.043,.019],0x9cb6c0,lens,[0,a*.2,a*.31],10)
  }
 }
+
+function distantTire(g){
+ // Four cross-section vertices retain the .218 m rolling radius.
+ g.ring(zero,.165,.053,0x171e26,soft,[0,X,0],12,4)
+ g.cyl(zero,.126,.066,graphite,satin,axisZ,12)
+ g.cyl(zero,.052,.094,chrome,alloy,axisZ,6)
+ for(const a of [-1,1])g.box([a*.036,0,0],[.008,.019,.241],chrome,alloy)
+}
+function distantFrame(g,c){
+ g.loft([[.25,.094,.16,.199],[.49,.162,.337,.242],[.66,.158,.355,.251]],c,satin,8)
+ g.loft([[.636,.154,.319,.226],[.747,.145,.308,.221]],0x252b35,soft,8)
+ g.box([0,.167,-.164],[.331,.083,.564],H,soft)
+ g.loft([[.15,.132,.062,-.346],[.398,.168,.098,-.438],[.683,.175,.122,-.553],[.8,.114,.078,-.55]],c,satin,8)
+ g.box([0,.547,.612],[.17,.067,.045],0xeb3621,led)
+ g.box([0,.449,.677],[.175,.117,.015],0xbbd8bf,soft,[.22,0,0])
+ for(const a of [-1,1]){
+  g.rod([a*.083,.215,.48],[a*.096,.503,.202],.032,graphite,satin,5)
+  g.box([a*.151,.548,.199],[.008,.027,.165],IVORY,satin,[-.176,0,0])
+ }
+}
+function distantFork(g,c){
+ g.rod([0,.698,0],[0,1.026,.08],.031,graphite,satin,6)
+ g.cyl([0,.979,.016],.113,.139,H,satin,axisX,8)
+ g.cyl([0,.979,-.067],.091,.031,ivory,lamp,axisX,8)
+ g.box([0,.449,-.021],[.171,.061,.375],c,satin,[.1,0,0])
+ for(const a of [-1,1]){
+  g.rod([a*.071,.218,0],[a*.071,.632,.021],.023,chrome,alloy,5)
+  g.rod([0,1.021,.08],[a*.35,1.057,.113],.022,RUBBER,soft,5)
+  g.rod([a*.18,1.077,.085],[a*.272,1.243,.043],.011,graphite,alloy,4)
+  g.box([a*.291,1.25,.046],[.123,.079,.036],0x9cb6c0,lens,[0,a*.2,a*.31])
+ }
+}
 export function makeBike(seed=0){
  const root=group('校园电驴 '+seed),c=bikeColors[Math.abs(Math.trunc(seed))%bikeColors.length]
  const frame=attach(root,part('电瓶车 · '+c,g=>bikeFrame(g,c)))
  const fork=attach(root,part('方向柱 · '+c,g=>steer(g,c)),0,0,-.56)
  const back=attach(root,part('电机轮',tire),0,.218,.48)
  const front=attach(fork,part('电机轮',tire),0,.218)
- root.userData.animate=({time=0,dt=0,speed=0,turn=0}={})=>{
-  front.rotation.x=back.rotation.x=(back.rotation.x-speed*dt/.218)%TAU
-  fork.rotation.y=-turn*.27
-  frame.position.y=.004*sin(time*18)*Math.min(1,Math.abs(speed)*.16)
+ const braking=attach(frame,part('制动灯',g=>{
+  g.box([0,.555,.642],[.145,.025,.009],0xff1710,[.16,.05,4.2],zero,.004)
+  for(const a of [-1,1])g.box([a*.075,.542,.632],[.019,.037,.014],0xff2012,lamp,zero,.004)
+ }))
+ braking.visible=false
+ const pose=vehiclePose(),spin={rear:0,front:0}
+ const full={frame:frame.geometry,fork:fork.geometry,wheel:back.geometry,light:braking.geometry}
+ let far=false
+ root.userData.animate=(p={})=>{
+  // The player can mount any student bike. Keep the same axles and accumulated
+  // spin across ownership and distance changes, including during a turn.
+  const next=!p.motion&&distant(p,far)
+  if(next!==far){
+   far=next
+   frame.geometry=far?surface('车架 · 远 '+c,g=>distantFrame(g,c)):full.frame
+   fork.geometry=far?surface('方向柱 · 远 '+c,g=>distantFork(g,c)):full.fork
+   front.geometry=back.geometry=far?surface('电机轮 · 远',distantTire):full.wheel
+   braking.geometry=far?surface('制动灯 · 远',g=>g.box([0,.555,.642],[.145,.025,.009],0xff1710,lamp)):full.light
+  }
+  sampleVehicle(pose,p)
+  animateWheels(pose,frame,fork,back,front,spin,p.dt)
+  braking.visible=pose.brake>.08
  }
  return root
 }
@@ -767,7 +1089,7 @@ const poses=[
  [.217,-.153,-.446,.132,.101,-.097,.0,-.056,-.421,.002,0,0],
  [.214,-.167,-.416,.121,-.198,-.03,0,-.116,-.296,.065,0,0],
  [.177,-.144,-.358,.094,-.109,-.049,.017,-.104,-.158,.84,.04,.03],
- [0,-.293,-.622,.092,0,0,0,-.293,-.622,.092,0,0]
+ [0,-.321,-.622,.092,0,0,0,-.321,-.622,.092,0,0]
 ]
 function digit(g,value){
   const lines=[[0,1,1],[1,.5,0],[1,-.5,0],[0,-1,1],[-1,-.5,0],[-1,.5,0],[0,0,1]]
@@ -783,9 +1105,14 @@ function accessory(id){
   const bars=attach(g,part('速度',b=>{
    for(let i=0;i<15;i++)b.box([.006+i*.012,0,0],[.009,.017,.003],i<12?TEAL:RED,led,[-.37,0,0])
   },true),-.09,.011,.094)
+  // Only this instance changes its draw range. Cached geometry is never mutated.
+  bars.geometry=bars.geometry.clone()
   g.userData.bars=bars
+  g.userData.brake=attach(g,part('仪表 · 制动',b=>b.box([0,0,0],[.021,.006,.004],RED,lamp),true),-.074,.043,.086)
+  g.userData.boost=attach(g,part('仪表 · 加速',b=>b.box([0,0,0],[.022,.007,.004],TEAL,lamp),true),.063,.043,.086)
   const digits=Array.from({length:10},(_,i)=>surface('速度码 '+i,b=>digit(b,i)))
-  const counters=[-.028,.004].map(x=>attach(g,part('速度码 0',b=>digit(b,0),true),x,.063,.079))
+  // Centre the digits on the tilted panel, below the dismount prompt.
+  const counters=[-.028,.004].map(x=>attach(g,part('速度码 0',b=>digit(b,0),true),x,.046,.087))
   counters.forEach(n=>n.rotation.x=-.37)
   g.userData.kph=value=>{
    counters[0].geometry=digits[Math.floor(value*.1)]
@@ -804,10 +1131,12 @@ function accessory(id){
 }
 export function makeHands(){
  const root=group('近景 · 双手')
- const items={}
+ const items={},bike=vehiclePose()
  let current=-1,show=null,draw=1,phase=0
  root.userData.shotPose=(muzzle,eject)=>show&&shotPose(show,current,muzzle,eject,root.parent)
- root.userData.animate=({time=0,dt=0,speed=0,turn=0,ride=false,run=false,item=0,kick=0,aim=0,reload=0,jump=false,fov=66}={})=>{
+ root.userData.animate=(p={})=>{
+  const {time=0,dt=0,speed=0,ride=false,run=false,item=0,kick=0,aim=0,reload=0,jump=false,fov=66}=p
+  if(ride)sampleVehicle(bike,p)
   viewScale.value=Math.pow(Math.tan(clamp(fov,24,120)*PI/360)/Math.tan(PI*66/360),.78)
   const id=ride?6:poses[item]?+item:0
   if(current!==id){
@@ -830,12 +1159,15 @@ export function makeHands(){
   show.position.set(mix(pose[0],pose[6],a)+x-.066*r+.034*enter,
    mix(pose[1],pose[7],a)+y-.21*enter-.043*rush-.075*r+.009*fire-(jump?.014:0),
    mix(pose[2],pose[8],a)+.044*fire-.039*r-.032*enter)
-  show.rotation.set(mix(pose[3],pose[9],a)+.127*fire-.32*enter+.28*r-.09*rush+.004*drift*sin(2.7*time),
-   mix(pose[4],pose[10],a)+.17*rush+.36*r+(ride?-.11*turn:0)+.012*fire*sin(time*38),
-   mix(pose[5],pose[11],a)+.014*v*sin(phase)-.15*enter-.12*rush-.64*r+(ride?turn*.16:0)-.034*fire,'YXZ')
+  show.rotation.set(mix(pose[3],pose[9],a)+(ride?bike.dive*.65:0)+.127*fire-.32*enter+.28*r-.09*rush+.004*drift*sin(2.7*time),
+   mix(pose[4],pose[10],a)+.17*rush+.36*r+(ride?bike.angle*.62:0)+.012*fire*sin(time*38),
+   mix(pose[5],pose[11],a)+.014*v*sin(phase)-.15*enter-.12*rush-.64*r+(ride?-.19*bike.lean:0)-.034*fire,'YXZ')
   if(id===6){
-   show.userData.kph(clamp(Math.round(Math.abs(speed)*3.6),0,99))
-   show.userData.bars.geometry.setDrawRange(0,36*clamp(Math.round(Math.abs(speed)*15/11),0,15))
+   show.userData.kph(clamp(Math.round(Math.abs(bike.speed)*3.6),0,99))
+   show.userData.bars.geometry.setDrawRange(0,36*clamp(Math.round(Math.abs(bike.speed)*15/14.2),0,15))
+   show.userData.brake.visible=bike.brake>.08
+   show.userData.boost.visible=bike.boost
+   show.position.y+=bike.dive*.14-.006*bike.impact
   }
   if(id===1){
    show.userData.pin.rotation.set(-.11,0,-time*3.1,'XYZ')

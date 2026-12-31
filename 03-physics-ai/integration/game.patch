@@ -1,0 +1,242 @@
+--- a/02-story-gameplay/roam-src/game.js
++++ b/02-story-gameplay/roam-src/game.js
+@@ -7,6 +7,7 @@
+ import {traceSurface} from './trace.js'
+ import {makeRoom} from './interiors.js'
+ import {makeHuman,makeHands} from './actors.js'
++import {castRoom} from './cast-room.js'
+ import {people,dist} from './crowd.js'
+ import {activities,roomNames} from './life.js'
+ import {race} from './lap.js'
+@@ -62,16 +63,18 @@
+  s.id=location.id;s.campus=location.name
+  s.nearest=allPlaces.reduce((p,b)=>dist(s,p)<dist(s,b)?p:b)
+  travelIndex=Math.max(0,location.places.indexOf(s.nearest))
+- lastGround=s.y;crowd.reset(s,zone);clear();ui.visible(s.visible);save()}})
++ lastGround=s.y;crowd.reset(s,zone);gta.motion.reset();clear();ui.visible(s.visible);save()}})
+ const rush=rushHour(scene,s,{play,toast,dialog,save,ride,stop,crowd,travel,zone:()=>zone,ground:y=>lastGround=y})
+ const stroll=evening(scene,s,{play,toast,dialog,save,travel,seat,zone:()=>zone,ground:y=>lastGround=y})
+ const links=roads(scene,s,{toast})
+ const gta=createGtaMode(s,{toast,play})
+-const gtaLaw=createGtaLaw(scene,s,gta,{toast,play,save})
+-const gtaTraffic=createGtaTraffic(scene,s,{onCollision:info=>gtaLaw.onCollision(info)})
++const gtaLaw=createGtaLaw(scene,s,gta,{toast,play,save,links})
++const gtaTraffic=createGtaTraffic(scene,s,{links,onCollision:info=>gtaLaw.onCollision(info)})
+ const gtaStory=createGtaStory(s,{campuses,travel,toast,play,save})
+ const gtaLife=createGtaCampusLife(s,{campuses,toast,play,save})
+ const gtaHud=createGtaHud(s,{gta,story:gtaStory,life:gtaLife,links,campuses,travel,ride,release,toast})
++const cast=castRoom({s,renderer,scene,camera,hero,hands,release,toast,resize:size,
++ canOpen:()=>!busy&&!s.sky&&!s.panel&&!gtaHud.isOpen()&&!s.rush&&!s.lap&&!s.round})
+ function fly(){
+  if(s.sky){sky.land();return}
+  if(s.panel)close()
+@@ -181,6 +184,7 @@
+  save();ui.update(s)
+ }
+ function stepReset(){
++ gta.motion.reset()
+  if(s.rush)rush.cancel(true)
+  stroll.stop()
+  act.clearFX();s.scan=null;scanWait=0;photo=false;s.shutter=0
+@@ -215,12 +219,12 @@
+  const p=row.places[index]
+  location=row;travelIndex=index
+  Object.assign(s,{id:row.id,campus:row.name,place:p.name,x:p.x,z:p.z,y:zone.ground(p.x,p.z),pitch:p.pitch,yaw:p.yaw,nearest:p,nav:row.places[nav]||null,focus:null})
+- lastGround=s.y;crowd.reset(s,zone);gtaLaw.reset()
++ lastGround=s.y;crowd.reset(s,zone);gtaTraffic.reset(s.id,zone);gtaLaw.reset()
+  if(silentBoot){
+   await tick();draw(.016,true);await tick()
+  }
+  play('bell');save()
+- toast(nav>=0?(s.nav?'导航至 '+s.nav.name:'已到达 '+p.name):roomNames[p.type]?'已直达 '+row.name+' · '+p.name+'（按 E 进入'+roomNames[p.type]+'）':'已无缝抵达 '+row.name+' · '+p.name+'　·　G 叫车 · M 大地图 · Y 跨校路线')
++ toast(nav>=0?(s.nav?'导航至 '+s.nav.name:'已到达 '+p.name):roomNames[p.type]?'已直达 '+row.name+' · '+p.name+'（按 E 进入'+roomNames[p.type]+'）':'已无缝抵达 '+row.name+' · '+p.name+'　·　G 叫车 · 6 选择角色 · M 大地图 · Y 跨校路线')
+ }
+ function ride(b=null){
+  if(indoor||s.seated||s.jump>.15)return toast('请先回到室外平地')
+@@ -228,7 +232,7 @@
+  const lost=crowd.mount(s,zone,b)
+  play('bell')
+  if(s.ride){
+-  s.pitch=-.065
++  gta.motion.reset();s.pitch=-.065
+   if(lost){
+    if(s.gtaMode==='gta')gta.addWanted(1,'强行征用路过电瓶车')
+    toast('已抢到电瓶车　·　'+lost.name+' 正朝你喊话')
+@@ -236,7 +240,7 @@
+  }
+ }
+ function stop(){
+- crowd.stop(s,zone);play('switch');toast('车辆已停放　·　靠近按 E 可继续骑行')
++ crowd.stop(s,zone);gta.motion.reset();play('switch');toast('车辆已停放　·　靠近按 E 可继续骑行')
+ }
+ function enter(p){
+  if(s.ride||indoor||s.lap||!roomNames[p.type])return
+@@ -284,46 +288,24 @@
+ const wrap=x=>Math.atan2(sin(x),cos(x))
+ let lastGround=0,pace=0
+ function move(dt){
+- if(s.seated||s.lap?.elapsed<0)return
+- const step=(down('KeyW','ArrowUp')?1:0)-(down('KeyS','ArrowDown')?1:0),side=(down('KeyD','ArrowRight')?1:0)-(down('KeyA','ArrowLeft')?1:0)
+- let vx=0,vz=0
+- s.turn=approach(s.turn,side,8,dt)
+- if(s.ride){
+-  const maxBike=gta.maxBikeSpeed(down('ShiftLeft','ShiftRight'))
+-  s.velocity=approach(s.velocity,down('Space')?0:step*(step>0?maxBike:4.1),down('Space')?10:step?1.55:2.15,dt)
+-  const d=s.turn*(s.velocity<-.1?1:-1)*dt*(1.37+.78/(1+Math.abs(s.velocity)))
+-  s.yaw+=d;s.drive=s.yaw
+-  vx=-sin(s.drive)*s.velocity;vz=-cos(s.drive)*s.velocity
+- }else{
+-  const run=down('ShiftLeft','ShiftRight')
+-  const rate=gta.walkRate(run,indoor)
+-  const factor=(aiming?.52:1)*rate/Math.max(1,Math.hypot(step,side))
+-  vx=(-sin(s.yaw)*step+cos(s.yaw)*side)*factor;vz=(-cos(s.yaw)*step-sin(s.yaw)*side)*factor
+-  s.vy-=16.3*dt;s.jump+=s.vy*dt
+-  if(s.jump<0){s.jump=s.vy=0}
+- }
+- const seg=Math.max(1,Math.ceil(Math.hypot(vx,vz)*dt/.165)),x0=s.x,z0=s.z
+- for(let j=0;j<seg;j++){
+-  const x=s.x+vx*dt/seg,z=s.z+vz*dt/seg
+-  if((!s.rush||rush.pass(x,s.z))&&pass(x,s.z,s.ride?.31:.209))s.x=x
+-  if((!s.rush||rush.pass(s.x,z))&&pass(s.x,z,s.ride?.31:.209))s.z=z
+-  s.y=indoor?0:zone.ground(s.x,s.z)
+- }
+- const moved=Math.hypot(s.x-x0,s.z-z0)
+- if(s.ride&&moved<Math.abs(s.velocity)*dt*.38)s.velocity*=.62
+- s.speed=approach(s.speed,moved/Math.max(.001,dt),17,dt)
+- s.kmh=(s.ride?Math.abs(s.velocity):s.speed)*3.6
+- pace+=dt*s.speed*2.85
++ const forward=Number(down('KeyW','ArrowUp'))-Number(down('KeyS','ArrowDown'))
++ const side=Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft'))
++ const motion=gta.motion.step(dt,{
++  forward,side,boost:down('ShiftLeft','ShiftRight'),brake:down('Space'),aiming,indoor,
++  ground:zone.ground,
++  canMove:(x,z,r)=>(!s.rush||rush.pass(x,z))&&pass(x,z,r),
++ })
++ pace+=motion.distance*2.85
+  lastGround=approach(lastGround,s.y,18,dt)
+ }
+ function viewpoint(dt){
+  s.aim=approach(s.aim,aiming&&!s.ride&&s.item>0?1:0,16,dt)
+  const head=s.seated?1.17:s.ride?1.51:1.64
+  const eye=lastGround+head+s.jump
+- const t=clamp(s.pitch+s.kick*.018,-1.33,1.33)
++ const t=clamp(s.pitch+s.kick*.018+(s.ride?s.motion.cameraPitch:0),-1.33,1.33)
+  const bob=s.first&&!s.ride&&s.jump===0?.023*sin(pace)*Math.min(1,s.speed*.3):0
+  camera.position.set(s.x,eye+bob,s.z)
+- camera.rotation.set(t,s.yaw,s.ride?-s.turn*s.speed*.003:0,'YXZ')
++ camera.rotation.set(t,s.yaw,s.ride?s.motion.cameraRoll:0,'YXZ')
+  if(!s.first&&s.item!==4){
+   const boom=indoor?2.22:s.ride?4.76:s.seated?.outdoor?3.15:3.63
+   const length=boom-s.aim*.98
+@@ -411,12 +393,13 @@
+  }
+ }
+ function keyPress(e){
+- if(busy||e.ctrlKey||e.metaKey||e.altKey)return
++ if(busy||cast.isOpen()||e.ctrlKey||e.metaKey||e.altKey)return
+  const k=e.code
+  if(k==='Tab'||k==='Space'||k.startsWith('Arrow'))e.preventDefault()
+  if(e.repeat)return
+  audio.start()
+  if(k==='Escape'){clear();if(gtaHud.isOpen()){gtaHud.closeModal();return}if(s.panel)close();return}
++ if(k==='Digit6'){cast.open();return}
+  if(k==='KeyZ'&&!s.panel&&!gtaHud.isOpen()){gta.toggleMode();return}
+  if(k==='KeyU'&&!s.panel&&!gtaHud.isOpen()){gta.toggleHelmet();return}
+  if(k==='KeyO'&&!s.panel){gtaHud.openModal('story');return}
+@@ -436,7 +419,7 @@
+   if(k==='KeyB'){rush.bell();play('bell')}
+   if(!['KeyF','KeyN','KeyV','KeyT','KeyC'].includes(k))return
+  }
+- if(k==='Space'&&!s.ride&&!s.jump&&!s.seated){s.vy=5.65;s.jump=.01}
++ if(k==='Space')gta.motion.jump()
+  if(k==='KeyJ')event.ask()
+  if(k==='KeyE'&&!s.lap){controls();act.action()}
+  if(k==='KeyG'&&!s.lap)ride()
+@@ -458,12 +441,12 @@
+ document.addEventListener('pointerlockchange',()=>{s.locked=document.pointerLockElement===canvas;if(!s.locked)clear()})
+ canvas.addEventListener('contextmenu',e=>e.preventDefault())
+ canvas.addEventListener('wheel',e=>{
+- if(busy||s.item!==4||s.panel)return
++ if(busy||s.item!==4||s.panel||gtaHud.isOpen()||cast.isOpen())return
+  e.preventDefault()
+  lens=clamp(lens*Math.exp(e.deltaY*(e.deltaMode===1?.027:.0014)),13,79)
+ },{passive:false})
+ canvas.addEventListener('mousedown',e=>{
+- if(s.sky||s.panel||busy)return
++ if(s.sky||s.panel||gtaHud.isOpen()||cast.isOpen()||busy)return
+  audio.start()
+  if(!s.locked){
+   canvas.requestPointerLock?.()?.catch(()=>{})
+@@ -475,19 +458,22 @@
+ })
+ addEventListener('mouseup',e=>{if(e.button===0)hold=false;if(e.button===2)aiming=false})
+ document.addEventListener('mousemove',e=>{
+- if(s.sky||s.panel||busy||(!s.locked&&!(s.ride&&(e.buttons&1))))return
++ if(s.sky||s.panel||gtaHud.isOpen()||cast.isOpen()||busy||(!s.locked&&!(s.ride&&(e.buttons&1))))return
+  const gain=.00214*(1-.49*s.aim)*(s.item===4?lens/66:1)
+- s.yaw-=e.movementX*gain
+- if(s.ride){s.drive=s.yaw;if(!down('KeyA','KeyD','ArrowLeft','ArrowRight'))s.turn=0}
++ if(s.ride)gta.motion.steerBy(-e.movementX*gain)
++ else s.yaw-=e.movementX*gain
+  s.pitch=clamp(s.pitch-e.movementY*gain,-1.39,1.39)
+ })
+ let ambient=[0,0,0],frames=0,since=0,last=0,elapsed=0,frameN=0,slow=0
+ function draw(dt,init=false){
+  if(!zone)return
+  if(resizePending)applySize()
+- const q=nowQ(),live=s.panel?0:dt
++ if(cast.isOpen()){cast.draw(dt);return}
++ const q=nowQ(),live=s.panel||gtaHud.isOpen()?0:dt
+  if(s.cycle&&live)s.hour=(s.hour+live*.04)%24
+  if(s.sky){
++  crowd.group.visible=false
++  gtaTraffic.update(0,zone,indoor,crowd);gtaLaw.update(0,zone,indoor)
+   elapsed+=live;sky.update(live)
+   const curCid=zone.campusAt(s.x,s.z)
+   if(curCid&&curCid!==s.id){location=campuses.find(c=>c.id===curCid)||location;s.id=location.id;s.campus=location.name}
+@@ -499,7 +485,15 @@
+   if(photo){takePhoto();s.shutter=0;toast('已保存航拍画面')}
+   ui.update(s);audio.update(s,dt,elapsed);frameN++;return
+  }
+- if(!init){elapsed+=live;act.update(live);if(live){move(live);gtaTraffic.update(live,zone,indoor,crowd);gtaLaw.update(live,zone,indoor);gtaStory.update();gtaLife.update()}}
++ crowd.group.visible=true
++ if(!init&&live){
++  elapsed+=live;act.update(live)
++  move(live)
++  gtaTraffic.update(live,zone,indoor,crowd)
++  gtaLaw.update(live,zone,indoor)
++  gta.motion.sync()
++  gtaStory.update();gtaLife.update()
++ }
+  links.update()
+  stroll.update(live,elapsed)
+  viewpoint(dt)
+@@ -512,8 +506,8 @@
+  event.update(live,elapsed)
+  controls()
+  if(s.rush)rush.update(live,elapsed)
+- let p={time:elapsed,dt:live,speed:s.speed,ride:s.ride,run:s.speed>4,turn:s.turn,item:s.item,kick:s.kick,aim:Math.max(s.aim,s.drinking||0),reload:s.reload,sit:!!s.seated,jump:s.jump>.04,fov:camera.fov}
+- hero.position.set(s.x,lastGround+s.jump,s.z);hero.rotation.y=s.ride?s.drive:s.seated?.outdoor?stroll.hill.yaw:s.yaw
++ let p={motion:s.motion,helmet:s.helmet,time:elapsed,dt:live,speed:s.speed,ride:s.ride,run:s.speed>4,turn:s.turn,item:s.item,kick:s.kick,aim:Math.max(s.aim,s.drinking||0),reload:s.reload,sit:!!s.seated,jump:s.jump>.04,fov:camera.fov}
++ hero.position.set(s.x,s.ride?s.y:lastGround+s.jump,s.z);hero.rotation.y=s.ride?s.drive:s.seated?.outdoor?stroll.hill.yaw:s.yaw
+  hero.userData.animate(p);hands.userData.animate(p)
+  hands.visible=false
+  if(!indoor&&q){
+@@ -540,7 +534,7 @@
+   if(!s.panel||frameN%3===0||s.panel==='settings'){draw(dt);frames++}else frameN++
+   if(t-since>1400){
+    s.fps=Math.round(frames*1000/(t-since));since=t;frames=0
+-   if(!s.panel&&nowQ()===1){
++   if(!s.panel&&!cast.isOpen()&&nowQ()===1){
+     if(s.fps<37)slow++;else slow=0
+     if(slow>=2&&scale>.70){scale=Math.max(.69,scale-.105);slow=0;size()}
+     if(s.fps>58&&scale<1){scale=Math.min(1,scale+.043);size()}
+@@ -555,4 +549,7 @@
+ if(locationForQA())window.verify={s,sky,links,rush,stroll,trace,keys,command,act,crowd,camera,hero,hands,renderer,controls,pass,draw,travel,leave,ride,enter,inside:()=>indoor,zone:()=>zone,ready:()=>!busy,gta,gtaTraffic,gtaLaw,gtaStory,gtaLife,gtaHud}
+ function locationForQA(){return new URLSearchParams(window.location.search).has('verify')}
+ const first=campuses.find(c=>c.id===saved.id)||campuses[0]
+-initWorld(first,first.places[saved.index]?saved.index:0).then(()=>requestAnimationFrame(frame))
++initWorld(first,first.places[saved.index]?saved.index:0).then(()=>{
++ requestAnimationFrame(frame)
++ if(!busy&&window.location.hash==='#cast')cast.open()
++})

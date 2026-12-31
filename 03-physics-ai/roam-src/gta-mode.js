@@ -1,7 +1,9 @@
 // 03-physics-ai: 校园模式 (25 km/h) / GTA 模式 (45 km/h) 双模式状态、物理速度梯度与安全头盔
+import {createMotion} from './motion.js'
+
 export const WALK_SPEED = 1.9;        // ~6.8 km/h 真实步行
 export const SPRINT_SPEED = 4.8;      // ~17.3 km/h 真实人体疾跑（绝不超车）
-export const CAMPUS_BIKE_MAX = 6.94;  // 25.0 km/h 新国标校园限速
+export const CAMPUS_BIKE_MAX = 25 / 3.6;  // 25.0 km/h 新国标校园限速
 export const GTA_BIKE_MAX = 12.5;     // 45.0 km/h GTA 解禁极速
 export const GTA_TURBO_MAX = 14.2;    // 51.1 km/h GTA Shift 氮气爆发
 
@@ -11,8 +13,9 @@ export function createGtaMode(s, { toast, play }) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); } catch {}
 
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) saved = {};
   s.gtaMode = saved.gtaMode === 'gta' ? 'gta' : 'campus';
-  s.helmet = Boolean(saved.helmet);
+  s.helmet = saved.helmet === true;
   s.wanted = 0;           // 0~3 星保卫处追击等级
   s.wantedEscape = 0;     // 脱离视野倒计时
   s.kmh = 0;              // 实时时速 km/h
@@ -52,7 +55,8 @@ export function createGtaMode(s, { toast, play }) {
   function addWanted(delta = 1, reason = '') {
     if (s.gtaMode !== 'gta') return;
     const prev = s.wanted;
-    s.wanted = Math.min(3, Math.max(0, s.wanted + delta));
+    if (!Number.isFinite(delta)) return;
+    s.wanted = Math.min(3, Math.max(0, s.wanted + Math.trunc(delta)));
     s.wantedEscape = 18;
     if (s.wanted > prev && reason) {
       toast(`★${s.wanted} 保卫处追击：${reason}`);
@@ -79,7 +83,9 @@ export function createGtaMode(s, { toast, play }) {
     return run ? (s.boost > 0 ? 5.6 : SPRINT_SPEED) : WALK_SPEED;
   }
 
+  const motion = createMotion(s, {maxBikeSpeed,walkRate});
   return {
+    motion,
     toggleMode,
     toggleHelmet,
     addWanted,

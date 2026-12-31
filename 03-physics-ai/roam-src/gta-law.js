@@ -1,211 +1,277 @@
-// 03-physics-ai: 校内保卫处保安（3D 巡逻/追击/罚款） + 校外市政主干道（麓山南路/清水路）红绿灯与交警查头盔
+// 03 · 校内巡逻与市政路执勤。沿用 game.js 的 update/reset/onCollision 接口。
 import * as T from 'three';
+import { createEnforcement, defaultLinks } from './law-signals.js';
+import { distance, standingHeight, sight, steer } from './law-nav.js';
+import { officer } from './law-guards.js';
 
-function buildGuardMesh() {
-  const g = new T.Group();
-  const navy = new T.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.7 });
-  const vest = new T.MeshStandardMaterial({ color: 0xa3e635, emissive: 0x3f6212, emissiveIntensity: 0.35, roughness: 0.45 });
-  const skin = new T.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.75 });
-  const capMat = new T.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+const ESCAPE_SECONDS = 18;
+const RADIO_RANGE = 46;
+const octant = Math.PI / 4;
+const point = (x,y,z) => ({x,y,z});
 
-  const legs = new T.Mesh(new T.CylinderGeometry(0.18, 0.2, 0.85, 8), navy);
-  legs.position.y = 0.42;
-  g.add(legs);
-
-  const torso = new T.Mesh(new T.BoxGeometry(0.46, 0.58, 0.28), vest);
-  torso.position.y = 1.12;
-  torso.castShadow = true;
-  g.add(torso);
-
-  const head = new T.Mesh(new T.SphereGeometry(0.16, 12, 10), skin);
-  head.position.y = 1.56;
-  g.add(head);
-
-  const cap = new T.Mesh(new T.CylinderGeometry(0.17, 0.17, 0.1, 12), capMat);
-  cap.position.y = 1.71;
-  g.add(cap);
-
-  // 追击警示光环
-  const ring = new T.Mesh(
-    new T.RingGeometry(0.55, 0.75, 24),
-    new T.MeshBasicMaterial({ color: 0xef4444, side: T.DoubleSide, transparent: true, opacity: 0.75 })
-  );
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.06;
-  ring.visible = false;
-  g.add(ring);
-  g.userData.ring = ring;
-  return g;
+function deploy(zone, anchor, yaw, index, others) {
+  // Sample reachable ground behind the player or beside an existing patrol post.
+  let fallback;
+  for (let j = 0; j < 24; j++) {
+    const a = yaw + index * .31 + (j%2 ? 1 : -1) * (.08 + (j%8) * .135);
+    const r = (18 + index * 3.3) * (1 - Math.floor(j / 8) * .28);
+    const x = anchor.x + Math.sin(a) * r, z = anchor.z + Math.cos(a) * r;
+    const y = standingHeight(zone, x, z);
+    if (y == null || Math.abs(y - anchor.y) > 4) continue;
+    const post = point(x,y,z);
+    if (others.some(g => g.active && distance(post,g) < 1.3)) continue;
+    if (sight(zone, post, anchor)) return post;
+    fallback ??= post;
+  }
+  return fallback;
 }
 
-export function createGtaLaw(scene, s, gta, { toast, play, save }) {
+function setPost(g, post, player) {
+  Object.assign(g, post);
+  g.home = post;
+  g.yaw = Math.atan2(g.x - player.x, g.z - player.z);
+  g.active = true;
+  g.speed = 0;
+  g.route = [];
+  g.replan = 0;
+  g.blocked = false;
+  g.retry = 0;
+  g.patrolStep = g.index;
+  g.until = 0;
+}
+
+function patrol(g, zone, units, now, dt) {
+  const arrived = distance(g,g.target) < .45;
+  if (arrived && g.until > now) {
+    g.speed = 0;
+    g.yaw += .31 * dt * Math.sin(1.7*now);
+    return;
+  }
+  if (arrived || g.until <= now) {
+    const a = (++g.patrolStep) * 2.4;
+    const x = g.home.x + 6 * Math.sin(a), z = g.home.z + 6 * Math.cos(a);
+    const y = standingHeight(zone, x, z, g.home.y);
+    g.target = y == null ? g.home : point(x,y,z);
+    g.until = now + 9;
+    g.route = [];
+  }
+  steer(zone,g,g.target,1.25,dt,units);
+}
+
+export function createGtaLaw(scene, s, gta, { toast, play, save, links = defaultLinks }) {
   const group = new T.Group();
+  group.name = '保卫处巡逻队';
   scene.add(group);
-
-  const guards = Array.from({ length: 3 }, () => {
-    const mesh = buildGuardMesh();
-    mesh.visible = false;
-    group.add(mesh);
-    return { mesh, x: 0, y: 0, z: 0, active: false };
+  const guards = Array.from({length:3}, (_,index) => {
+    const {actor,present}=officer(index);
+    group.add(actor);
+    return {index,present,active:false,state:'patrol'};
   });
+  let time = 0, collisionReady = 0, fineReady = 0, memo = '', until = 0;
+  let previous, landmarkZone, seen, heading, dispatch, chasing = 0;
 
-  let streetGrace = 0;        // 市政路未戴头盔反应宽限计时（3.5s）
-  let fineCooldown = 0;
-  let signalClock = 0;
-  let redLightCooldown = 0;
-
-  function applyFine(amount, reason) {
-    s.coins = Math.max(0, (s.coins || 0) - amount);
+  function fine(reason, amount) {
+    const balance = Math.max(0,Number(s.coins) || 0);
+    s.coins = Math.max(0,balance-amount);
     save?.();
     play('bell');
-    toast(`${reason}：校园卡扣款 ¥${amount}（余额 ¥${s.coins}）`);
+    memo = reason + ' · 扣款 ¥' + Math.round((balance-s.coins)*100)/100;
+    until = time + 3;
+    toast(memo + '（余额 ¥' + s.coins + '）');
+    s.lawAlert = memo;
+    fineReady = time + 2;
   }
 
-  function onCollision({ kind, name, speed }) {
+  function report(reason, stars = 1) {
     if (s.gtaMode === 'gta') {
-      gta.addWanted(kind === 'pedestrian' ? 2 : 1, kind === 'pedestrian' ? `撞倒${name || '行人'}` : '撞击校内车辆');
-      spawnChasers();
-    } else if (fineCooldown <= 0) {
-      fineCooldown = 5;
-      const desc = kind === 'pedestrian' ? `校内碰撞${name || '行人'}，保卫处现场处置` : '校内车辆刮蹭，保卫处现场处置';
-      applyFine(20, desc);
-      s.lawAlert = '保卫处已现场登记（¥20）';
-    }
+      gta.addWanted(stars,reason);
+      seen = point(s.x, s.y, s.z);
+      heading = s.yaw;
+    } else if (time >= fineReady) fine(reason,20);
   }
 
-  function spawnChasers() {
-    const want = Math.min(3, Math.max(1, s.wanted));
-    for (let i = 0; i < guards.length; i++) {
-      const gd = guards[i];
-      if (i < want && !gd.active) {
-        const ang = s.yaw + (i - 1) * 0.9 + Math.PI;
-        gd.x = s.x - Math.sin(ang) * (16 + i * 5);
-        gd.z = s.z - Math.cos(ang) * (16 + i * 5);
-        gd.y = s.y;
-        gd.active = true;
-        gd.mesh.visible = true;
-      }
-    }
+  const enforcement = createEnforcement(s,report,links);
+
+  function onCollision({kind,name,speed}) {
+    if (s.room || s.sky || s.lap || s.rush || time < collisionReady || !Number.isFinite(speed) || speed < 1) return;
+    collisionReady = time + 1.9;
+    if (kind === 'pedestrian') report('碰撞' + (name || '行人'), 2);
+    else report('碰撞车辆');
   }
 
+  // Called by travel() for explicit teleports only. A campusAt() change does
+  // not move the player, responders, last sighting or road checkpoints.
   function reset() {
-    for (const gd of guards) {
-      gd.active = false;
-      gd.mesh.visible = false;
+    group.visible = false;
+    for (const g of guards) {
+      g.active = false;
+      g.retry = 0;
+      g.state = 'patrol';
+      g.route = [];
     }
-    streetGrace = 0;
-    s.lawAlert = '';
-    s.signalState = null;
+    seen = previous = landmarkZone = null;
+    chasing = 0;
+    memo = s.lawAlert = '';
+    until = 0;
+    enforcement.reset();
+    if (s.wanted) gta.clearWanted();
+    collisionReady = fineReady = 0;
   }
 
-  function update(dt, zone, indoor) {
-    if (indoor || s.sky || !zone || dt <= 0) {
-      group.visible = false;
-      s.signalState = null;
-      return;
+  function openPosts(zone) {
+    const places = s.campuses?.find(c=>c.id===s.id)?.places || [];
+    const hubs = places.filter(p=>p.type==='gate'||p.type==='library'||p.to);
+    const posts = hubs.length ? hubs : places;
+    for (const g of guards) {
+      const base = posts[g.index];
+      // Only reassign off-screen patrols. Responders and nearby officers keep
+      // their current route even where campus ownership alternates rapidly.
+      if (!base || g.state !== 'patrol' || (g.active && distance(g,s)<82)) continue;
+      const anchor = point(base.x,zone.ground(base.x,base.z),base.z);
+      if (anchor.y < -200) continue;
+      const post = deploy(zone,anchor,base.yaw || 0,g.index,guards);
+      if (!post) continue;
+      setPost(g,post,s);
+      g.target=anchor;
+      g.until=time+15;
     }
-    group.visible = true;
-    fineCooldown = Math.max(0, fineCooldown - dt);
-    redLightCooldown = Math.max(0, redLightCooldown - dt);
+    landmarkZone = s.id;
+  }
 
-    // 1. 校外市政主干道（麓山南路 / 清水路）红绿灯与交警查头盔（校内绝不查头盔！）
-    if (s.street) {
-      signalClock = (signalClock + dt) % 26;
-      const color = signalClock < 14 ? 'green' : signalClock < 16 ? 'yellow' : 'red';
-      const left = Math.ceil(color === 'green' ? 14 - signalClock : color === 'yellow' ? 16 - signalClock : 26 - signalClock);
-      s.signalState = { color, left, street: s.street };
-
-      // 闯红灯判定（红灯且在市政路上高速骑行）
-      if (color === 'red' && s.ride && Math.abs(s.velocity) > 4.2 && redLightCooldown <= 0) {
-        redLightCooldown = 8;
-        if (s.gtaMode === 'gta') {
-          gta.addWanted(1, `${s.street}闯红灯`);
-          spawnChasers();
-        } else {
-          applyFine(20, `${s.street}路口闯红灯`);
-        }
-      }
-
-      // 查头盔：仅校外市政路（麓山南路 / 清水路·后湖校外路线）+ 骑行 + 未戴头盔时生效，给予 3.5 秒停车戴盔缓冲；校内路线绝不查头盔
-      if (s.ride && !s.helmet && Math.abs(s.velocity) > 1.2) {
-        streetGrace += dt;
-        const remain = Math.max(0, 3.5 - streetGrace);
-        s.lawAlert = `校外路线交警查头盔：请按 U 戴盔（${remain.toFixed(1)}s）· 抓到罚 ¥20`;
-        if (streetGrace >= 3.5 && fineCooldown <= 0) {
-          streetGrace = 0;
-          fineCooldown = 7;
-          if (s.gtaMode === 'gta') {
-            gta.addWanted(1, '校外路线未戴头盔逃逸');
-            spawnChasers();
-          } else {
-            applyFine(20, `${s.street}未戴头盔被交警查获`);
-          }
-        }
-      } else {
-        streetGrace = 0;
-        if (s.lawAlert.startsWith('校外路线交警')) s.lawAlert = '';
-      }
-    } else {
-      s.signalState = null;
-      streetGrace = 0;
-      if (s.lawAlert.startsWith('校外路线交警')) s.lawAlert = '';
+  function activate(zone) {
+    if (!seen) { seen = point(s.x,s.y,s.z); heading = s.yaw; }
+    if (!chasing) {
+      dispatch = time;
+      guards.sort((a,b)=>(a.active ? distance(a,seen) : Infinity) - (b.active ? distance(b,seen) : Infinity));
     }
+    chasing = s.wanted;
+    for (let i=0;i<chasing;i++) {
+      const g = guards[i];
+      if (g.state !== 'patrol') continue;
+      if (!g.active || distance(g,seen) > RADIO_RANGE) {
+        if (time < dispatch + .6 + i*.65 || time < (g.retry || 0)) continue;
+        const post = deploy(zone,seen,heading || 0,i,guards);
+        if (!post) { g.retry = time+1; continue; }
+        setPost(g,post,seen);
+      }
+      g.state = 'search';
+      g.route = [];
+      g.replan = 0;
+      g.target = seen;
+      g.until = time + 6;
+    }
+  }
 
-    // 2. GTA 追击星级 & 保卫处保安实体追捕
-    if (s.gtaMode === 'gta' && s.wanted > 0) {
-      spawnChasers();
-      let closest = Infinity;
-      for (let i = 0; i < guards.length; i++) {
-        const gd = guards[i];
-        gd.active = i < s.wanted;
-        gd.mesh.visible = gd.active;
-        if (!gd.active) continue;
-        const dx = s.x - gd.x;
-        const dz = s.z - gd.z;
-        const d = Math.hypot(dx, dz);
-        closest = Math.min(closest, d);
-        if (d > 58) {
-          // 甩开太远则从侧后方重新封堵
-          const ang = s.yaw + Math.PI + (i - 1) * 0.7;
-          gd.x = s.x - Math.sin(ang) * 34;
-          gd.z = s.z - Math.cos(ang) * 34;
-        } else if (d > 1.35) {
-          const chaseSpd = 4.6 + s.wanted * 0.75;
-          gd.x += (dx / d) * chaseSpd * dt;
-          gd.z += (dz / d) * chaseSpd * dt;
-        }
-        gd.y = zone.ground(gd.x, gd.z);
-        gd.mesh.position.set(gd.x, gd.y, gd.z);
-        gd.mesh.rotation.y = Math.atan2(dx, dz);
-        gd.mesh.userData.ring.visible = true;
+  function standDown() {
+    for (const g of guards) if (g.active && g.state !== 'patrol') {
+      g.state = 'patrol';
+      g.route = [];
+      g.until = time + 2;
+      g.home = g.target = point(g.x,g.y,g.z);
+    }
+    chasing = 0;
+    seen = null;
+  }
 
-        // 被保安追上拦停
-        if (d < 1.65 && Math.abs(s.velocity) < 5.5 && fineCooldown <= 0) {
-          fineCooldown = 5;
-          applyFine(20 * s.wanted, '被保卫处保安拦停');
-          gta.clearWanted('已接受保卫处处理，通缉解除');
+  function chase(zone,dt) {
+    activate(zone);
+    let nearest = Infinity, caught = false;
+    const level = s.wanted;
+    for (let i=0;i<level;i++) {
+      const g=guards[i];
+      if (!g.active || g.state === 'patrol') continue;
+      const d=distance(s,g);
+      const front = (g.x-s.x)*Math.sin(g.yaw) + (g.z-s.z)*Math.cos(g.yaw);
+      const observes = d < 20 + level*4 && (d<4 || front>d*.22) && sight(zone,g,s);
+      if (observes) {
+        nearest = Math.min(nearest,d);
+        seen = point(s.x,s.y,s.z);
+        if (d<1.52 && Math.abs(s.y-g.y)<.65 && Math.abs(s.velocity)<5.5 &&
+            time > dispatch + .75 && time >= fineReady) {
+          caught=true;
           break;
         }
       }
-
-      if (s.wanted > 0) {
-        if (closest > 24) {
-          s.wantedEscape = Math.max(0, s.wantedEscape - dt);
-          s.lawAlert = `脱逃倒计时 ${Math.ceil(s.wantedEscape)}s`;
-          if (s.wantedEscape <= 0) {
-            gta.clearWanted('已甩脱保卫处视线，通缉解除！');
-          }
-        } else {
-          s.wantedEscape = 18;
-          s.lawAlert = `保卫处追击中（最近 ${Math.round(closest)}m）`;
-        }
-      }
-    } else {
-      for (const gd of guards) {
-        gd.active = false;
-        gd.mesh.visible = false;
+    }
+    if (caught) {
+      if (s.ride) { s.velocity = s.speed = 0; gta.motion?.sync(); }
+      fine('保卫处拦停',20*level);
+      gta.clearWanted();
+      standDown();
+      return memo;
+    }
+    const tracking = Number.isFinite(nearest);
+    if (tracking) s.wantedEscape = ESCAPE_SECONDS;
+    else {
+      s.wantedEscape = Math.max(0, s.wantedEscape-dt);
+      if (s.wantedEscape < 1e-7) {
+        gta.clearWanted('已离开保卫处视线，追击结束');
+        standDown();
+        return '';
       }
     }
+    for(let i=0;i<level;i++) {
+      const g=guards[i];
+      if (!g.active || g.state==='patrol') continue;
+      const next = tracking ? 'chase' : 'search';
+      if (g.state !== next) {
+        g.route=[];
+        g.state=next;
+        g.target=seen;
+        g.until=time+6;
+        g.replan=0;
+      }
+      if (tracking) {
+        // Stagger the extra responders on both sides of the last reported heading.
+        const offset = i===0 ? 0 : (i===1 ? 1 : -1)*Math.min(1.35, distance(g,seen)*.11);
+        const yaw=(s.ride ? s.drive : s.yaw) || 0;
+        g.target=point(seen.x+Math.cos(yaw)*offset,seen.y,seen.z-Math.sin(yaw)*offset);
+      } else if (distance(g,g.target)<.5 || time>=g.until) {
+        const a = octant * (++g.patrolStep*3+2*i);
+        const x=seen.x+Math.sin(a)*5,z=seen.z+Math.cos(a)*5;
+        const y=standingHeight(zone,x,z);
+        g.target = y==null ? seen : point(x,y,z);
+        g.until=time+3;
+        g.route=[];
+      }
+      steer(zone,g,g.target,tracking ? 4.36+level*.71 : 3.2,dt,guards);
+    }
+    if (tracking) return '保卫处追击中 · 最近 ' + Math.round(nearest) + ' m';
+    return time<dispatch+.6 ? '保卫处已接报' : '保卫处搜索中 · 脱离还需 ' + Math.ceil(s.wantedEscape) + 's';
+  }
+
+  function update(dt,zone,indoor) {
+    if (!zone || indoor || s.room || s.sky || s.rush || s.lap) {
+      // Pause the exterior agents in place; never let the room's local origin
+      // become their last sighting, or the first sample of a traffic offence.
+      if (group.visible) {
+        group.visible = false;
+        s.lawAlert = '';
+        enforcement.reset();
+      }
+      return;
+    }
+    if (!(dt>0) || !Number.isFinite(dt)) return;
+    if (previous && distance(s,previous)>Math.max(5,dt*22)) reset();
+    previous = {x:s.x,z:s.z};
+    group.visible=true;
+    if (landmarkZone !== s.id) openPosts(zone);
+    time+=dt;
+    const warning=enforcement.update(dt);
+    let status='';
+    const active=s.gtaMode==='gta' && s.wanted>0;
+    if (!active && chasing) standDown();
+    // Limit movement per substep, including when the rendering frame rate drops.
+    const live = Math.min(.25,dt);
+    const steps=Math.ceil(live*40),step=live/steps;
+    for (let i=0;i<steps;i++) {
+      if (s.gtaMode==='gta' && s.wanted>0) status=chase(zone,step);
+      else for(const g of guards) if(g.active && distance(g,s)<82) patrol(g,zone,guards,time,step);
+    }
+    for (const g of guards) {
+      g.present(g,time,live);
+    }
+    s.lawAlert = warning || (time<until && memo) || status;
   }
 
   return { onCollision, update, reset };
